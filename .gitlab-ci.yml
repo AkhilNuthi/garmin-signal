@@ -1,0 +1,27 @@
+stages:
+  - verify
+  - container
+
+verify_project:
+  stage: verify
+  image: alpine:3.22
+  script:
+    - test -s README.md
+    - test -s .gitignore
+    - test -s .dockerignore
+
+build_container:
+  stage: container
+  image: docker:29.5.2-cli
+  services:
+    - name: docker:29.5.2-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: /certs
+  script:
+    - docker info
+    - docker build --pull --tag "${CI_PROJECT_NAME}:${CI_COMMIT_SHA}" .
+  rules:
+    - exists:
+        - Dockerfile
