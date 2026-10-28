@@ -1,0 +1,68 @@
+import base64
+import json
+import time
+
+import requests
+
+from app.garmin import GarminClient
+
+
+def jwt_with_exp(exp):
+    body = base64.urlsafe_b64encode(json.dumps({"exp": exp}).encode()).decode().rstrip("=")
+    return f"header.{body}.signature"
+
+
+def test_token_is_cached_until_near_expiry(monkeypatch):
+    client = GarminClient(api_key="secret", base_url="https://example.test")
+    client._token = "cached"
+    client._expires_at = int(time.time()) + 5000
+    assert client.access_token() == "cached"
+
+
+def test_token_expiry_is_read_from_jwt():
+    expiry = int(time.time()) + 3600
+    assert GarminClient._jwt_exp(jwt_with_exp(expiry)) == expiry
+
+
+def test_missing_key_fails_before_network():
+    client = GarminClient(api_key="", base_url="https://example.test")
+    try:
+        client.access_token()
+    except Exception as exc:
+        assert "GARMIN_PERSONAL_API_KEY" in str(exc)
+    else:
+        raise AssertionError("Expected an error when no Personal API key is set")
+
+
+def test_expired_access_token_is_refreshed_once(monkeypatch):
+    class Response:
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+            self.content = json.dumps(self._payload).encode()
+
+        def json(self):
+            return self._payload
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(response=self)
+
+    auth_calls = []
+    data_calls = []
+
+    def post(*args, **kwargs):
+        auth_calls.append(1)
+        return Response(200, {"access_token": jwt_with_exp(int(time.time()) + 86000)})
+
+    def get(*args, **kwargs):
+        data_calls.append(1)
+        return Response(401 if len(data_calls) == 1 else 200, {"ok": True})
+
+    monkeypatch.setattr("app.garmin.requests.post", post)
+    monkeypatch.setattr("app.garmin.requests.get", get)
+    client = GarminClient(api_key="secret", base_url="https://example.test")
+
+    assert client.get("/example") == {"ok": True}
+    assert len(auth_calls) == 2
+    assert len(data_calls) == 2
