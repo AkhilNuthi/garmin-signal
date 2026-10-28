@@ -116,6 +116,8 @@ class GarminClient:
 def _safe_response_error(exc: requests.RequestException, prefix: str) -> str:
     response = exc.response
     code = f" (HTTP {response.status_code})" if response is not None else ""
+    if response is not None and response.status_code == 401 and prefix == "Token exchange failed":
+        return "Garmin rejected the Personal API key (HTTP 401). Check that the key is complete, active, and created while signed in to the Garmin Connect account you want to sync. Replace it in backend/.env if needed, then restart the API."
     return f"{prefix}{code}. Check Garmin Connect access and try again."
 
 

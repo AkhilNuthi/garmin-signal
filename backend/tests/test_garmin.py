@@ -34,6 +34,22 @@ def test_missing_key_fails_before_network():
         raise AssertionError("Expected an error when no Personal API key is set")
 
 
+def test_rejected_personal_key_error_is_actionable_and_redacted(monkeypatch):
+    from app.garmin import GarminApiError
+
+    response = requests.Response()
+    response.status_code = 401
+    response._content = b"do not expose upstream response"
+    monkeypatch.setattr("app.garmin.requests.post", lambda *args, **kwargs: response)
+    try:
+        GarminClient(api_key="test-key").access_token()
+    except GarminApiError as exc:
+        assert "rejected the Personal API key" in str(exc)
+        assert "do not expose" not in str(exc)
+    else:
+        raise AssertionError("Expected an invalid Personal API key to fail")
+
+
 def test_expired_access_token_is_refreshed_once(monkeypatch):
     class Response:
         def __init__(self, status_code, payload=None):
