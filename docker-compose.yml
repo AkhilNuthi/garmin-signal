@@ -1,0 +1,15 @@
+services:
+  garmin-signal:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      GARMIN_SIGNAL_DB: /app/data/garmin_signal.sqlite3
+    volumes:
+      - garmin-data:/app/data
+
+volumes:
+  garmin-data:

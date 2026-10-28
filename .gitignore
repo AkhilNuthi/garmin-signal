@@ -21,3 +21,7 @@ dist/
 .vscode/*.log
 .DS_Store
 Thumbs.db
+
+# Local Garmin data
+backend/data/
+
