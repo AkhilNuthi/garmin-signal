@@ -161,7 +161,9 @@ def sync(payload: SyncRequest) -> dict[str, Any]:
     try:
         activities_raw, metrics_raw = GarminClient().sync(start, end)
     except GarminApiError as exc:
-        logger.warning("Garmin sync failed: %s", exc, extra={"error_type": "GarminApiError", "status_code": exc.status_code})
+        cause = exc.__cause__
+        category = type(cause).__name__ if cause is not None else type(exc).__name__
+        logger.warning("Garmin sync failed: %s", exc, extra={"error_type": category, "status_code": exc.status_code})
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     normalized_activities = [a for raw in activities_raw if (a := normalize_activity(raw))]
     normalized_metrics = [m for raw in metrics_raw if (m := normalize_metric(raw))]

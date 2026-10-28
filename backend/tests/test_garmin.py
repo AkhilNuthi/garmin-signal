@@ -50,6 +50,23 @@ def test_rejected_personal_key_error_is_actionable_and_redacted(monkeypatch):
         raise AssertionError("Expected an invalid Personal API key to fail")
 
 
+def test_token_exchange_connection_error_is_specific_and_redacted(monkeypatch):
+    from app.garmin import GarminApiError
+
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError("sensitive transport details")
+
+    monkeypatch.setattr("app.garmin.requests.post", fail)
+    try:
+        GarminClient(api_key="test-key").access_token()
+    except GarminApiError as exc:
+        assert "could not connect to Garmin" in str(exc)
+        assert "DNS, TLS, proxy, or network" in str(exc)
+        assert "sensitive transport details" not in str(exc)
+    else:
+        raise AssertionError("Expected a connection failure to be wrapped")
+
+
 def test_expired_access_token_is_refreshed_once(monkeypatch):
     class Response:
         def __init__(self, status_code, payload=None):
