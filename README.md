@@ -54,4 +54,4 @@ The Personal API does not list a race-prediction endpoint, so the Garmin 10K val
 
 ## Local diagnostics
 
-The backend writes rotating JSON Lines diagnostics to `backend/logs/app.log` (1 MB per file, with five backups). Use the dashboard document icon to review recent request and Garmin sync events, filter by severity, and copy request IDs for troubleshooting. Request bodies, activity records, API keys, and access tokens are not logged. The log folder is ignored by Git.
+The backend writes rotating JSON Lines diagnostics to `backend/logs/app.log` (1 MB per file, with five backups). Request bodies, activity records, API keys, and access tokens are not logged. Logs remain in the backend and are not shown in the dashboard. The log folder is ignored by Git.

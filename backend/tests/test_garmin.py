@@ -73,6 +73,7 @@ def test_expired_access_token_is_refreshed_once(monkeypatch):
             self.status_code = status_code
             self._payload = payload or {}
             self.content = json.dumps(self._payload).encode()
+            self.text = self.content.decode()
 
         def json(self):
             return self._payload
@@ -99,3 +100,24 @@ def test_expired_access_token_is_refreshed_once(monkeypatch):
     assert client.get("/example") == {"ok": True}
     assert len(auth_calls) == 2
     assert len(data_calls) == 2
+
+
+def test_token_endpoint_plain_text_jwt_response(monkeypatch):
+    token = jwt_with_exp(int(time.time()) + 86000)
+
+    class Response:
+        status_code = 200
+        text = f" {token}\n"
+
+        def raise_for_status(self):
+            pass
+
+    def post(url, headers, timeout):
+        assert url.endswith("/personalapitoken-service/personal-api/personal-api-key/token")
+        assert headers["Authorization"] == "ApiKey test-key"
+        assert headers["Accept"] == "*/*"
+        return Response()
+
+    monkeypatch.setattr("app.garmin.requests.post", post)
+    client = GarminClient(api_key="test-key", base_url="https://example.test")
+    assert client.access_token() == token

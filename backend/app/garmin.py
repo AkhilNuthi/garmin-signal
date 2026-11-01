@@ -42,12 +42,16 @@ class GarminClient:
         try:
             response = requests.post(
                 f"{self.base_url}/personalapitoken-service/personal-api/personal-api-key/token",
-                headers={"Authorization": f"ApiKey {self.api_key}"},
+                headers={"Accept": "*/*", "Authorization": f"ApiKey {self.api_key}"},
                 timeout=25,
             )
             response.raise_for_status()
-            payload = response.json()
-            token = payload.get("access_token") or payload.get("token")
+            # Garmin's official Personal API client consumes this endpoint as plain text.
+            # Accept JSON too for compatibility with proxies that wrap the JWT.
+            token = response.text.strip()
+            if token.startswith("{"):
+                payload = json.loads(token)
+                token = payload.get("access_token") or payload.get("token") or ""
             if not token:
                 raise GarminApiError("Garmin token response did not include an access token.")
             self._token = token
