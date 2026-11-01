@@ -34,12 +34,46 @@ def test_missing_key_fails_before_network():
         raise AssertionError("Expected an error when no Personal API key is set")
 
 
+def test_rejected_personal_key_error_is_actionable_and_redacted(monkeypatch):
+    from app.garmin import GarminApiError
+
+    response = requests.Response()
+    response.status_code = 401
+    response._content = b"do not expose upstream response"
+    monkeypatch.setattr("app.garmin.requests.post", lambda *args, **kwargs: response)
+    try:
+        GarminClient(api_key="test-key").access_token()
+    except GarminApiError as exc:
+        assert "rejected the Personal API key" in str(exc)
+        assert "do not expose" not in str(exc)
+    else:
+        raise AssertionError("Expected an invalid Personal API key to fail")
+
+
+def test_token_exchange_connection_error_is_specific_and_redacted(monkeypatch):
+    from app.garmin import GarminApiError
+
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError("sensitive transport details")
+
+    monkeypatch.setattr("app.garmin.requests.post", fail)
+    try:
+        GarminClient(api_key="test-key").access_token()
+    except GarminApiError as exc:
+        assert "could not connect to Garmin" in str(exc)
+        assert "DNS, TLS, proxy, or network" in str(exc)
+        assert "sensitive transport details" not in str(exc)
+    else:
+        raise AssertionError("Expected a connection failure to be wrapped")
+
+
 def test_expired_access_token_is_refreshed_once(monkeypatch):
     class Response:
         def __init__(self, status_code, payload=None):
             self.status_code = status_code
             self._payload = payload or {}
             self.content = json.dumps(self._payload).encode()
+            self.text = self.content.decode()
 
         def json(self):
             return self._payload
@@ -66,3 +100,24 @@ def test_expired_access_token_is_refreshed_once(monkeypatch):
     assert client.get("/example") == {"ok": True}
     assert len(auth_calls) == 2
     assert len(data_calls) == 2
+
+
+def test_token_endpoint_plain_text_jwt_response(monkeypatch):
+    token = jwt_with_exp(int(time.time()) + 86000)
+
+    class Response:
+        status_code = 200
+        text = f" {token}\n"
+
+        def raise_for_status(self):
+            pass
+
+    def post(url, headers, timeout):
+        assert url.endswith("/personalapitoken-service/personal-api/personal-api-key/token")
+        assert headers["Authorization"] == "ApiKey test-key"
+        assert headers["Accept"] == "*/*"
+        return Response()
+
+    monkeypatch.setattr("app.garmin.requests.post", post)
+    client = GarminClient(api_key="test-key", base_url="https://example.test")
+    assert client.access_token() == token

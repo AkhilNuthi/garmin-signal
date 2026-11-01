@@ -9,7 +9,10 @@ import {
 const api = async (path, options = {}) => {
   const response = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options })
   const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(body.detail || 'Something went wrong.')
+  if (!response.ok) {
+    const requestId = response.headers.get('X-Request-ID')
+    throw new Error([body.detail || 'Something went wrong.', requestId && `Request ID ${requestId}`].filter(Boolean).join(' · '))
+  }
   return body
 }
 
@@ -199,10 +202,11 @@ function VolumeChart({ data, activities }) {
   return <div className="volume-chart"><div className="y-labels"><span>{max.toFixed(0)}h</span><span>{(max * .66).toFixed(0)}h</span><span>{(max * .33).toFixed(0)}h</span><span>0h</span></div><div className="bar-area"><div className="grid-lines"><i/><i/><i/><i/></div><div className="bars">{groups.map((w, i) => <div className="bar-column" key={w.week}><div className="bar-stack" style={{ height: `${Math.max(3, (w.duration_hours / max) * 100)}%` }}>{Object.entries(w.vals).sort((a,b) => b[1]-a[1]).map(([name, hours]) => <i key={name} style={{ height: `${hours / w.duration_hours * 100}%`, background: COLORS[name] || '#9fa3a0' }} title={`${name}: ${hours.toFixed(1)}h`}/>)}</div><span className={i === groups.length - 1 ? 'bar-tick current' : 'bar-tick'}/></div>)}</div></div></div>
 }
 function SportMix({ sports }) {
-  const total = sports.reduce((n, s) => n + s.hours, 0) || 1
+  const total = sports.reduce((n, s) => n + s.hours, 0)
+  const scaleTotal = total || 1
   let cursor = 0
-  const gradient = sports.map(s => { const start = cursor; cursor += s.hours / total * 100; return `${COLORS[s.sport] || '#9fa3a0'} ${start}% ${cursor}%` }).join(', ')
-  return <><div className="donut-wrap"><div className="donut" style={{ background: `conic-gradient(${gradient || '#dfe2dc 0 100%'})` }}><div className="donut-hole"><strong>{total.toFixed(1)}</strong><span>HOURS</span></div></div><div className="donut-summary"><span>Logged</span><b>{sports.reduce((n, s) => n + s.sessions, 0)}<small> sessions</small></b><span className="donut-note">across {sports.length} sports</span></div></div><div className="sport-legend">{sports.slice(0, 5).map(s => { const Icon = ICONS[s.sport] || Activity; return <div className="legend-row" key={s.sport}><div className="legend-name"><i style={{ background: COLORS[s.sport] || '#9fa3a0' }}/><Icon size={14}/>{s.sport}</div><div className="legend-values"><b>{s.hours.toFixed(1)} h</b><span>{Math.round(s.hours / total * 100)}%</span><small>HR load {s.hr_load.toFixed(0)}</small></div></div>})}</div></>
+  const gradient = sports.map(s => { const start = cursor; cursor += s.hours / scaleTotal * 100; return `${COLORS[s.sport] || '#9fa3a0'} ${start}% ${cursor}%` }).join(', ')
+  return <><div className="donut-wrap"><div className="donut" style={{ background: `conic-gradient(${gradient || '#dfe2dc 0 100%'})` }}><div className="donut-hole"><strong>{total.toFixed(1)}</strong><span>HOURS</span></div></div><div className="donut-summary"><span>Logged</span><b>{sports.reduce((n, s) => n + s.sessions, 0)}<small> sessions</small></b><span className="donut-note">across {sports.length} sports</span></div></div><div className="sport-legend">{sports.slice(0, 5).map(s => { const Icon = ICONS[s.sport] || Activity; return <div className="legend-row" key={s.sport}><div className="legend-name"><i style={{ background: COLORS[s.sport] || '#9fa3a0' }}/><Icon size={14}/>{s.sport}</div><div className="legend-values"><b>{s.hours.toFixed(1)} h</b><span>{Math.round(s.hours / scaleTotal * 100)}%</span><small>HR load {s.hr_load.toFixed(0)}</small></div></div>})}</div></>
 }
 function RecoveryChart({ data }) {
   const rows = data.slice(-28); const hrv = rows.map(d => d.hrv_ms).filter(Number.isFinite); const sleep = rows.map(d => d.sleep_seconds).filter(Number.isFinite)

@@ -42,12 +42,16 @@ class GarminClient:
         try:
             response = requests.post(
                 f"{self.base_url}/personalapitoken-service/personal-api/personal-api-key/token",
-                headers={"Authorization": f"ApiKey {self.api_key}"},
+                headers={"Accept": "*/*", "Authorization": f"ApiKey {self.api_key}"},
                 timeout=25,
             )
             response.raise_for_status()
-            payload = response.json()
-            token = payload.get("access_token") or payload.get("token")
+            # Garmin's official Personal API client consumes this endpoint as plain text.
+            # Accept JSON too for compatibility with proxies that wrap the JWT.
+            token = response.text.strip()
+            if token.startswith("{"):
+                payload = json.loads(token)
+                token = payload.get("access_token") or payload.get("token") or ""
             if not token:
                 raise GarminApiError("Garmin token response did not include an access token.")
             self._token = token
@@ -115,7 +119,13 @@ class GarminClient:
 
 def _safe_response_error(exc: requests.RequestException, prefix: str) -> str:
     response = exc.response
+    if response is None and isinstance(exc, requests.Timeout):
+        return f"{prefix} timed out before Garmin returned a response. Check your connection and try again."
+    if response is None and isinstance(exc, requests.ConnectionError):
+        return f"{prefix} could not connect to Garmin (DNS, TLS, proxy, or network error). Check internet access and try again."
     code = f" (HTTP {response.status_code})" if response is not None else ""
+    if response is not None and response.status_code == 401 and prefix == "Token exchange failed":
+        return "Garmin rejected the Personal API key (HTTP 401). Check that the key is complete, active, and created while signed in to the Garmin Connect account you want to sync. Replace it in backend/.env if needed, then restart the API."
     return f"{prefix}{code}. Check Garmin Connect access and try again."
 
 

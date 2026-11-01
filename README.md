@@ -51,3 +51,7 @@ The Personal API does not list a race-prediction endpoint, so the Garmin 10K val
 - Container: `docker build -t garmin-signal .`
 
 
+
+## Local diagnostics
+
+The backend writes rotating JSON Lines diagnostics to `backend/logs/app.log` (1 MB per file, with five backups). Request bodies, activity records, API keys, and access tokens are not logged. Logs remain in the backend and are not shown in the dashboard. The log folder is ignored by Git.

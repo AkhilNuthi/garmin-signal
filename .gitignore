@@ -24,6 +24,7 @@ Thumbs.db
 
 # Local Garmin data
 backend/data/
+backend/logs/
 
 
 # Vite cache

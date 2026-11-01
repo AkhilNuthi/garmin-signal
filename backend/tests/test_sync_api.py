@@ -82,3 +82,45 @@ def test_sync_surfaces_upstream_api_failures(monkeypatch, tmp_path):
     response = TestClient(main.app).post("/api/sync", json={"days": 7})
     assert response.status_code == 502
     assert "HTTP 503" in response.json()["detail"]
+
+
+def test_empty_live_dashboard_returns_empty_state(monkeypatch, tmp_path):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "empty.sqlite3")
+    database.init_db()
+    response = TestClient(main.app).get("/api/dashboard?mode=live&days=90")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["activity_count"] == 0
+    assert data["forecast"]["available"] is False
+
+
+def test_health_requests_include_diagnostic_request_id():
+    response = TestClient(main.app).get("/api/health")
+    assert response.status_code == 200
+    assert len(response.headers["x-request-id"]) == 12
+
+
+def test_logs_endpoint_returns_structured_entries(monkeypatch, tmp_path):
+    from app import observability
+
+    log_file = tmp_path / "app.log"
+    log_file.write_text('{"timestamp":"2026-10-28T12:00:00+00:00","level":"WARNING","message":"Garmin sync failed"}\n', encoding="utf-8")
+    monkeypatch.setattr(observability, "LOG_FILE", log_file)
+    response = TestClient(main.app).get("/api/logs?limit=10&level=WARNING")
+    assert response.status_code == 200
+    assert response.json()["entries"][0]["message"] == "Garmin sync failed"
+
+
+def test_logs_endpoint_rejects_unsafe_filters():
+    response = TestClient(main.app).get("/api/logs?level=secret")
+    assert response.status_code == 422
+
+
+def test_request_logs_template_paths_without_activity_ids():
+    from app.observability import recent_logs
+
+    response = TestClient(main.app).put("/api/activities/private-activity-id/note?mode=live", json={"rpe": 5, "note": ""})
+    assert response.status_code == 404
+    entry = next(row for row in reversed(recent_logs()) if row.get("request_id") == response.headers["x-request-id"])
+    assert entry["route"] == "/api/activities/{activity_id}/note"
+    assert "private-activity-id" not in str(entry)

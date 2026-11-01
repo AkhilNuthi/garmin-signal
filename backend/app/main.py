@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import os
+import time
+import uuid
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -16,7 +18,9 @@ from .analytics import dashboard_summary, normalize_activity, normalize_metric
 from .database import connection, init_db, json_load
 from .demo import synthetic_data
 from .garmin import GarminApiError, GarminClient
+from .observability import configure_logging, logger, recent_logs
 
+configure_logging()
 load_dotenv()
 init_db()
 app = FastAPI(title="Garmin Signal API", version="0.1.0", description="Private Garmin analytics and transparent running projections")
@@ -25,7 +29,25 @@ app.add_middleware(
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type"],
+    expose_headers=["X-Request-ID"],
 )
+
+
+@app.middleware("http")
+async def request_diagnostics(request: Request, call_next):
+    request_id = uuid.uuid4().hex[:12]
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception as exc:
+        route = getattr(request.scope.get("route"), "path", "/unmatched")
+        logger.error("request failed", extra={"request_id": request_id, "method": request.method, "route": route, "status_code": 500, "duration_ms": round((time.perf_counter() - started) * 1000, 2), "error_type": type(exc).__name__})
+        raise
+    route = getattr(request.scope.get("route"), "path", "/unmatched")
+    duration_ms = round((time.perf_counter() - started) * 1000, 2)
+    response.headers["X-Request-ID"] = request_id
+    logger.info("request complete", extra={"request_id": request_id, "method": request.method, "route": route, "status_code": response.status_code, "duration_ms": duration_ms})
+    return response
 
 
 class SyncRequest(BaseModel):
@@ -81,6 +103,11 @@ def settings() -> dict[str, Any]:
     return {"live_configured": bool(os.getenv("GARMIN_PERSONAL_API_KEY", "").strip()), "garmin_10k_minutes": _preference()}
 
 
+@app.get("/api/logs")
+def app_logs(limit: int = Query(default=100, ge=1, le=200), level: str | None = Query(default=None, pattern="^(DEBUG|INFO|WARNING|ERROR|CRITICAL)$")) -> dict[str, Any]:
+    return {"entries": recent_logs(limit=limit, level=level)}
+
+
 @app.put("/api/preferences")
 def save_preferences(payload: PreferenceRequest) -> dict[str, Any]:
     with connection() as db:
@@ -97,8 +124,7 @@ def dashboard(mode: str = Query(default="demo", pattern="^(demo|live)$"), days: 
         activities, metrics, results, garmin = synthetic_data()
     else:
         activities, metrics, results, garmin = _db_activities(), _db_metrics(), _db_results(), _preference()
-        if not activities and not metrics:
-            raise HTTPException(status_code=409, detail="No Garmin data is synced yet. Use Sync Garmin to import your history.")
+        # Empty live accounts still get a useful dashboard and can diagnose connection issues.
     summary = dashboard_summary(activities, metrics, results, days, garmin)
     if sport:
         key = sport.lower()
@@ -135,6 +161,9 @@ def sync(payload: SyncRequest) -> dict[str, Any]:
     try:
         activities_raw, metrics_raw = GarminClient().sync(start, end)
     except GarminApiError as exc:
+        cause = exc.__cause__
+        category = type(cause).__name__ if cause is not None else type(exc).__name__
+        logger.warning("Garmin sync failed: %s", exc, extra={"error_type": category, "status_code": exc.status_code})
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     normalized_activities = [a for raw in activities_raw if (a := normalize_activity(raw))]
     normalized_metrics = [m for raw in metrics_raw if (m := normalize_metric(raw))]
@@ -151,6 +180,7 @@ def sync(payload: SyncRequest) -> dict[str, Any]:
             ON CONFLICT(metric_date) DO UPDATE SET sleep_seconds=COALESCE(excluded.sleep_seconds,daily_metrics.sleep_seconds),sleep_score=COALESCE(excluded.sleep_score,daily_metrics.sleep_score),hrv_ms=COALESCE(excluded.hrv_ms,daily_metrics.hrv_ms),resting_hr=COALESCE(excluded.resting_hr,daily_metrics.resting_hr),body_battery=COALESCE(excluded.body_battery,daily_metrics.body_battery),stress=COALESCE(excluded.stress,daily_metrics.stress),raw_json=excluded.raw_json,updated_at=CURRENT_TIMESTAMP""",
             [{**m, "raw_json": json.dumps(m["raw"], separators=(",", ":"))} for m in normalized_metrics],
         )
+    logger.info("Garmin sync completed", extra={"activities": len(normalized_activities), "daily_records": len(normalized_metrics)})
     return {"status": "synced", "activities": len(normalized_activities), "daily_records": len(normalized_metrics), "from": start.isoformat(), "to": end.isoformat()}
 
 
