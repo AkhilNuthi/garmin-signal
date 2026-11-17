@@ -7,6 +7,7 @@ export const JournalPage = lazy(() => import('../pages/journal/JournalPage.jsx')
 export const TrainingPage = lazy(() => import('../pages/training/TrainingPage.jsx'))
 export const RecoveryPage = lazy(() => import('../pages/recovery/RecoveryPage.jsx'))
 export const ExpeditionPage = lazy(() => import('../pages/expedition/ExpeditionPage.jsx'))
+export const SettingsPage = lazy(() => import('../pages/settings/SettingsPage.jsx'))
 
 export const NAV_ITEMS = [
   { path: '/today', label: 'Today', icon: LayoutDashboard, key: 't', element: TodayPage },
@@ -14,4 +15,5 @@ export const NAV_ITEMS = [
   { path: '/training', label: 'Training', icon: Dumbbell, key: 'r', element: TrainingPage },
   { path: '/recovery', label: 'Recovery', icon: HeartPulse, key: 'h', element: RecoveryPage, short: 'Recover' },
   { path: '/expedition', label: 'Expedition', icon: Rocket, key: 'e', element: ExpeditionPage, short: 'Journey' },
+  { path: '/settings', label: 'Settings', icon: Settings2, key: 's', element: SettingsPage, secondary: true },
 ]
