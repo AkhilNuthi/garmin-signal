@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Garmin Signal: one image serving the built web app and the API on a single port.
 
-FROM node:22-alpine3.22 AS web-build
+# The web bundle is identical on every CPU, so build it once on the native platform.
+FROM --platform=$BUILDPLATFORM node:22-alpine3.22 AS web-build
 WORKDIR /web
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
