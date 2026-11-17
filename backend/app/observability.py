@@ -4,11 +4,10 @@ import json
 import logging
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
-
 
 LOG_FILE = Path(os.getenv(
     "GARMIN_SIGNAL_LOG_FILE",
@@ -16,17 +15,25 @@ LOG_FILE = Path(os.getenv(
 ))
 
 
+# Only these structured fields are written; never add payload values or secrets here.
+LOG_FIELDS = (
+    "request_id", "method", "route", "status_code", "duration_ms", "error_type",
+    "activities", "daily_records", "stream", "rows", "chunk_from", "chunk_to",
+    "migration", "backup", "payload_keys",
+)
+
+
 class JsonLogFormatter(logging.Formatter):
     """Emit predictable, privacy-conscious JSON Lines for local diagnostics."""
 
     def format(self, record: logging.LogRecord) -> str:
         entry: dict[str, Any] = {
-            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(timespec="milliseconds"),
+            "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "logger": record.name,
             "message": record.getMessage(),
         }
-        for key in ("request_id", "method", "route", "status_code", "duration_ms", "error_type", "activities", "daily_records"):
+        for key in LOG_FIELDS:
             value = getattr(record, key, None)
             if value is not None:
                 entry[key] = value
