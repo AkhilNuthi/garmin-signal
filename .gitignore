@@ -30,3 +30,6 @@ backend/logs/
 # Vite cache
 .vite/
 
+
+# Built frontend copied into the API for single-process runs
+backend/app/static/

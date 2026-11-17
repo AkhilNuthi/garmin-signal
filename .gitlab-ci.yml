@@ -1,5 +1,6 @@
 stages:
   - verify
+  - test
   - container
 
 verify_project:
@@ -9,6 +10,34 @@ verify_project:
     - test -s README.md
     - test -s .gitignore
     - test -s .dockerignore
+
+backend_test:
+  stage: test
+  image: python:3.12-slim
+  variables:
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  cache:
+    key: pip-$CI_COMMIT_REF_SLUG
+    paths: [.cache/pip]
+  script:
+    - cd backend
+    - pip install -r requirements-dev.txt
+    - ruff check app tests
+    - pytest
+
+frontend_check:
+  stage: test
+  image: node:22-alpine
+  cache:
+    key:
+      files: [frontend/package-lock.json]
+    paths: [frontend/.npm]
+  script:
+    - cd frontend
+    - npm ci --cache .npm --prefer-offline
+    - npm run lint
+    - npm test
+    - npm run build
 
 build_container:
   stage: container

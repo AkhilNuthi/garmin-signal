@@ -1,0 +1,396 @@
+/* The journal zone (styles/zones.css) swaps surfaces to paper tones; this file adds the notebook details. */
+
+.notebook {
+  --cell-min: 92px;
+}
+
+.serifTitle {
+  font-family: var(--font-serif);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.paper {
+  background-color: var(--surface);
+  background-image: repeating-linear-gradient(180deg, transparent 0 27px, var(--paper-rule) 27px 28px);
+  position: relative;
+}
+
+.paper::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 12px;
+  width: 1px;
+  background: var(--paper-margin);
+  pointer-events: none;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 1px;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--line);
+}
+
+.summaryItem {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  background: var(--surface);
+}
+
+.summaryItem span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.summaryItem b {
+  font: 700 18px var(--font-serif);
+}
+
+.summarySports {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 9px 14px;
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.summarySports span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calendarHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.calendar {
+  display: grid;
+  gap: 6px;
+}
+
+.weekHeader,
+.weekRow {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.weekHeader span {
+  font: 500 10px var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-left: 8px;
+}
+
+.pad {
+  min-height: var(--cell-min);
+}
+
+.cell {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 4px;
+  min-height: var(--cell-min);
+  padding: 7px 8px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--tint, var(--surface));
+  text-align: left;
+  color: var(--ink);
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, background-color 200ms ease;
+}
+
+button.cell:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--line-strong);
+}
+
+.cellFuture {
+  background: transparent;
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+.cellToday {
+  border: 2px solid var(--ink);
+  padding: 6px 7px 7px;
+}
+
+.cellSelected {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--series-1) 45%, transparent);
+}
+
+.cellTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.dateNum {
+  font: 650 15px var(--font-serif);
+}
+
+.cellMarks {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  color: var(--ink-2);
+}
+
+.pr {
+  color: var(--series-4);
+}
+
+.cellSports {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 3px;
+}
+
+.more {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.stepTrack {
+  height: 3px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  overflow: hidden;
+}
+
+.stepTrack span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ink-2);
+}
+
+.stepTrack .stepMet {
+  background: var(--status-good);
+}
+
+/* ---------- Day panel ---------- */
+.dayPanel {
+  display: grid;
+  gap: 22px;
+}
+
+.dayNav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.daySection {
+  display: grid;
+  gap: 10px;
+}
+
+.wellnessGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.metric {
+  display: grid;
+  gap: 1px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+
+.metric span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.metric b {
+  font: 700 14px var(--font-heading);
+  white-space: nowrap;
+}
+
+.metric small {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+/* ---------- Entry form ---------- */
+.entry {
+  display: grid;
+  gap: 14px;
+}
+
+.fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.fieldset legend,
+.noteLabel > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.noteLabel {
+  display: grid;
+  gap: 6px;
+}
+
+.scale {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.scaleOption {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px 2px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 10.5px;
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.scaleOption:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.scaleOption[aria-checked='true'] {
+  background: color-mix(in srgb, var(--series-4) 22%, var(--surface));
+  border-color: color-mix(in srgb, var(--series-4) 60%, transparent);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.tag[aria-pressed='true'] {
+  border-style: solid;
+  border-color: var(--ink-2);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.customTag {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 4px 0 10px;
+  background: var(--surface);
+}
+
+.customTag input {
+  border: 0;
+  background: none;
+  width: 80px;
+  font-size: 12px;
+  padding: 4px 0;
+}
+
+.customTag input:focus { outline: none; }
+
+.customTag button {
+  border: 0;
+  background: none;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.ruled {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 28px;
+  background-image: repeating-linear-gradient(180deg, transparent 0 27px, var(--paper-rule) 27px 28px);
+  background-attachment: local;
+  padding-top: 4px;
+}
+
+.entryActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.danger { color: var(--status-critical); }
+
+.hint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.demoNote {
+  font-size: 12px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (max-width: 1100px) {
+  .summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 680px) {
+  .notebook { --cell-min: 64px; }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .weekHeader, .weekRow { gap: 3px; }
+  .weekHeader span { padding-left: 2px; font-size: 9px; letter-spacing: 0; }
+  .cell { padding: 4px; border-radius: 7px; }
+  .cellToday { padding: 3px; }
+  .dateNum { font-size: 12px; }
+  .cellMarks { display: none; }
+  .cellSports svg { width: 11px; height: 11px; }
+  .wellnessGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hint { display: none; }
+}
