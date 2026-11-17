@@ -29,28 +29,68 @@ A local-first multisport analytics dashboard for Garmin Connect. The project com
 No Garmin data connection or cloud deployment has been configured yet. The new Google Cloud project has no billing account attached.
 ## Application
 
-- **Web:** React + Vite frontend; demo mode uses synthetic fixtures only.
-- **API:** FastAPI backend and read-only Garmin Personal API client.
-- **Storage:** SQLite on the local machine or a persistent Docker volume. Garmin API keys stay in `backend/.env` and are never included in the frontend.
-- **Analytics:** Cross-sport training summaries, optional session RPE notes, rolling 7-day observations, and a cautious 10K projection grounded in logged race/time-trial results when available.
+Garmin Signal v0.2 is a private athlete's journal and dashboard for a Garmin watch (built around a Forerunner 265).
+
+| Page | What it shows |
+| --- | --- |
+| **Today** | Signal readiness, steps vs goal, Body Battery, last night's sleep stages, weekly intensity minutes, streaks, the week at a glance, the latest session and what changed vs last week. |
+| **Journal** | A paper-notebook month calendar with sport icons, step-goal bars, PR trophies and mood marks. Overlays show training, steps, sleep or mood. Each day opens a page with activities, a wellness snapshot and a journal entry (mood, energy, tags, notes). Below sits a year heatmap. |
+| **Training** | Weekly volume by sport, acute vs chronic load (ACWR), HR-zone distribution, sport mix, training-effect focus, VO₂ max, personal records, the 10K reality check and a searchable activity log with RPE notes. |
+| **Recovery** | How readiness is built, plus nightly HRV within Garmin's baseline band, sleep stages per night, resting HR vs its baseline, Body Battery ranges and stress. |
+| **Expedition** | Lifetime steps as a walk around the Earth (50M steps). Milestone badges at 1M (First million), 5M (City explorer), 10M (Continental traveller), 25M (Halfway legend) and 50M (Around the world), with ETAs. Also shows distance landmarks, Everest via stairs and a trophy cabinet of computed badges. |
+| **Settings** | Garmin connection, per-stream sync status, full resync, the watch start date (which triggers the step backfill), stride override, theme and privacy details. |
+
+Light, dark and system themes are available. The Journal, Recovery and Expedition pages each have their own themed look.
+
+### Architecture
+
+**Web** (`frontend/`): React 18 with Vite, react-router (one lazily loaded chunk per page), TanStack Query for caching and invalidation, CSS Modules on top of design tokens (`src/styles`), and hand-rolled SVG charts (`src/components/charts`). Chart colours use a colour-vision-deficiency (CVD)-validated categorical palette, with a separate set of steps for each theme.
+
+**API** (`backend/app/`), layered:
+
+| Path | Contents |
+| --- | --- |
+| `api/` | Routers and schemas |
+| `services/` | Pure domain logic: normalisation, sync, training, recovery, journey, journal, achievements, today |
+| `repository.py` | All SQL |
+| `migrations.py` | Versioned schema with automatic backups |
+| `garmin.py` | Read-only Personal API client with retry and backoff |
+| `demo.py` | A deterministic synthetic athlete |
+
+**Storage:** SQLite on the local machine or a persistent Docker volume.
+- Garmin API keys stay in `backend/.env` and are never sent to the frontend.
+- Raw payloads are stored so derived columns can be re-computed without a resync.
+- Owner and profile identifiers are stripped before storage.
+
+See [API_ENDPOINTS.md](API_ENDPOINTS.md) for every Garmin and local endpoint, and for how the derived metrics are calculated.
 
 ### Run locally
 
 1. Backend: `cd backend`, create/activate a virtualenv, run `pip install -r requirements-dev.txt`, copy `.env.example` to `.env`, and start `uvicorn app.main:app --reload`.
-2. Frontend: `cd frontend`, run `npm install` and `npm run dev`.
-3. Open the Vite URL. Demo mode needs no API key. Configure `GARMIN_PERSONAL_API_KEY` in `backend/.env` before using My data and Sync Garmin.
+2. Frontend: `cd frontend`, run `npm install` and `npm run dev`. If the API runs on another port, set `SIGNAL_API_URL` (for example `http://127.0.0.1:8765`) before `npm run dev`.
+3. Open the Vite URL. Demo mode needs no API key. Configure `GARMIN_PERSONAL_API_KEY` in `backend/.env`, press **Sync**, then set your watch start date in **Settings** to build the Expedition.
 
-For a one-container local run, use `docker compose up --build`; the service binds to 127.0.0.1 and stores SQLite in a local Docker volume.
+For a one-container local run, use `docker compose up --build`. The service binds to 127.0.0.1 and stores SQLite in a local Docker volume. Set `APP_TIMEZONE` (for example `Asia/Kolkata`) in `backend/.env` so "today" matches your watch, because the container clock runs in UTC.
 
-The Personal API does not list a race-prediction endpoint, so the Garmin 10K value is entered manually in Preferences. Live race/time-trial results are stored locally. Demo mode is read-only and uses a separate synthetic fixture. The project intentionally stays single-user; do not deploy live account credentials or personal data publicly.
+### Upgrading from v0.1
+
+On first start, the backend handles the upgrade itself:
+
+- It copies the database to `backend/data/backups/` (the last five backups are kept), then applies schema migrations.
+- It re-derives every column from the stored raw Garmin JSON. This fills sleep score, resting HR, stress, steps, sleep stages, HRV status, training load, HR zones and more for data you have already synced.
+- It removes stored owner names and profile IDs.
+
+A full resync from **Settings → Full resync** is recommended once, so older days get the cleaner per-source storage format.
+
+The Personal API does not list a race-prediction endpoint, so the Garmin 10K value is entered manually. The project intentionally stays single-user: do not deploy live account credentials or personal data publicly.
 
 ### Checks
 
-- Backend: `cd backend; pytest`
-- Frontend: `cd frontend; npm ci; npm run build`
+- Backend: `cd backend; ruff check app tests; pytest` (tests use temporary databases and never touch `backend/data`)
+- Frontend: `cd frontend; npm ci; npm run lint; npm test; npm run build`
 - Container: `docker build -t garmin-signal .`
 
-
+GitLab CI runs all three.
 
 ## Local diagnostics
 
