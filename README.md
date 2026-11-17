@@ -70,7 +70,36 @@ See [API_ENDPOINTS.md](API_ENDPOINTS.md) for every Garmin and local endpoint, an
 2. Frontend: `cd frontend`, run `npm install` and `npm run dev`. If the API runs on another port, set `SIGNAL_API_URL` (for example `http://127.0.0.1:8765`) before `npm run dev`.
 3. Open the Vite URL. Demo mode needs no API key. Configure `GARMIN_PERSONAL_API_KEY` in `backend/.env`, press **Sync**, then set your watch start date in **Settings** to build the Expedition.
 
-For a one-container local run, use `docker compose up --build`. The service binds to 127.0.0.1 and stores SQLite in a local Docker volume. Set `APP_TIMEZONE` (for example `Asia/Kolkata`) in `backend/.env` so "today" matches your watch, because the container clock runs in UTC.
+### Run with Docker
+
+No source checkout or build is needed. Each person runs their own copy with their own Garmin key, and data never leaves their machine.
+
+1. Download [`docker-compose.yml`](docker-compose.yml) into an empty folder.
+2. Create a `.env` file next to it:
+
+   ```env
+   GARMIN_PERSONAL_API_KEY=your-personal-api-key
+   APP_TIMEZONE=Asia/Kolkata   # your IANA timezone, so "today" matches your watch
+   SIGNAL_PORT=8000            # optional: change if 8000 is taken
+   ```
+
+3. Run `docker compose up -d`, then open <http://localhost:8000>.
+4. Press **Sync**, then set your watch start date in **Settings** to build the Expedition.
+
+What the image does:
+
+- **One container serves everything.** The web app and the API run from a single image on one port, as a non-root user, with a built-in health check.
+- **Your data is kept safe.** It lives in the `garmin-data` volume, with automatic backups before upgrades. Logs are written to that volume and to `docker logs`.
+- **It runs on most machines.** Images are published for `linux/amd64` and `linux/arm64`, so it works on Intel/AMD PCs, Apple Silicon Macs and Raspberry Pi.
+
+| Task | Command |
+| --- | --- |
+| Upgrade to the latest release | `docker compose pull && docker compose up -d` |
+| Pin a release | Set `SIGNAL_VERSION=0.2.1` in `.env` |
+| Build from this source checkout instead | `docker compose up -d --build` |
+| Back up your data | `docker run --rm -v <folder>_garmin-data:/data -v "$PWD":/out alpine tar czf /out/garmin-signal-backup.tgz -C /data .` |
+
+The compose file binds to `127.0.0.1` only. Don't expose it to the internet as it is: the app has no login yet. See [the hosting notes](#hosting).
 
 ### Upgrading from v0.1
 
@@ -90,7 +119,11 @@ The Personal API does not list a race-prediction endpoint, so the Garmin 10K val
 - Frontend: `cd frontend; npm ci; npm run lint; npm test; npm run build`
 - Container: `docker build -t garmin-signal .`
 
-GitLab CI runs all three.
+GitLab CI runs all three on every branch. Pushing a version tag (`v1.2.3`) publishes the multi-architecture image to the GitLab Container Registry as `:1.2.3` and `:latest`.
+
+### Hosting
+
+The app is designed for one person on a trusted machine. Before hosting it anywhere reachable from the internet, put an authenticating proxy in front of it and make sure the SQLite volume is persistent and backed up. The recommended path is Cloud Run behind Identity-Aware Proxy, with Litestream replication to Cloud Storage; a home machine reachable only through Tailscale also works.
 
 ## Local diagnostics
 

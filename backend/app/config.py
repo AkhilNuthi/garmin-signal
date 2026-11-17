@@ -14,7 +14,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Never override variables that are already set (tests and containers rely on this).
 load_dotenv(BASE_DIR / ".env", override=False)
 
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 DEFAULT_GARMIN_API_BASE = "https://personal.connectapi.garmin.com"
 
 
