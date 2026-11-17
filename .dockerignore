@@ -17,3 +17,12 @@ Thumbs.db
 
 backend/data
 
+backend/logs
+backend/tests
+backend/app/static
+**/node_modules
+frontend/dist
+frontend/.vite
+.vite
+.gitlab-ci.yml
+*.md
