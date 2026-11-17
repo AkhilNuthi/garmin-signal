@@ -1,0 +1,9 @@
+import { lazy } from 'react'
+import { BookOpen, Dumbbell, HeartPulse, LayoutDashboard, Rocket, Settings2 } from 'lucide-react'
+
+// Each page is its own chunk; only the visited page's code is downloaded.
+export const TodayPage = lazy(() => import('../pages/today/TodayPage.jsx'))
+
+export const NAV_ITEMS = [
+  { path: '/today', label: 'Today', icon: LayoutDashboard, key: 't', element: TodayPage },
+]

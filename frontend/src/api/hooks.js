@@ -1,0 +1,73 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { request } from './client.js'
+import { useMode } from '../app/providers/ModeProvider.jsx'
+
+// Query keys always start with the domain and the data mode so demo and live caches never mix.
+export const keys = {
+  settings: ['settings'],
+  today: mode => ['today', mode],
+  journalMonth: (mode, month) => ['journal', mode, 'month', month],
+  journalDay: (mode, day) => ['journal', mode, 'day', day],
+  heatmap: (mode, metric, days) => ['journal', mode, 'heatmap', metric, days],
+  training: (mode, days, sport) => ['training', mode, days, sport ?? 'all'],
+  activities: (mode, params) => ['activities', mode, params],
+  recovery: (mode, days) => ['recovery', mode, days],
+  journey: mode => ['journey', mode],
+  achievements: mode => ['achievements', mode],
+  results: mode => ['results', mode],
+}
+
+function useModeQuery(key, path, params, options = {}) {
+  const { mode } = useMode()
+  return useQuery({
+    queryKey: key(mode),
+    queryFn: ({ signal }) => request(path, { signal, params: { mode, ...params } }),
+    ...options,
+  })
+}
+
+export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => request('/api/settings', { signal }) })
+export const useToday = () => useModeQuery(keys.today, '/api/today')
+export const useJournalMonth = month =>
+  useModeQuery(mode => keys.journalMonth(mode, month), '/api/journal', { month }, { placeholderData: keepPreviousData })
+export const useJournalDay = day =>
+  useModeQuery(mode => keys.journalDay(mode, day), `/api/journal/${day}`, undefined, { enabled: Boolean(day) })
+export const useHeatmap = (metric, days = 365) =>
+  useModeQuery(mode => keys.heatmap(mode, metric, days), '/api/journal/heatmap', { metric, days }, { placeholderData: keepPreviousData })
+export const useTraining = (days, sport) =>
+  useModeQuery(mode => keys.training(mode, days, sport), '/api/training', { days, sport }, { placeholderData: keepPreviousData })
+export const useActivities = params =>
+  useModeQuery(mode => keys.activities(mode, params), '/api/activities', params, { placeholderData: keepPreviousData })
+export const useRecovery = days =>
+  useModeQuery(mode => keys.recovery(mode, days), '/api/recovery', { days }, { placeholderData: keepPreviousData })
+export const useJourney = () => useModeQuery(keys.journey, '/api/journey')
+export const useAchievements = () => useModeQuery(keys.achievements, '/api/achievements')
+export const useResults = () => useModeQuery(keys.results, '/api/results')
+
+function useLiveMutation(fn, invalidate) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => Promise.all(invalidate.map(prefix => client.invalidateQueries({ queryKey: [prefix] }))),
+  })
+}
+
+/** Everything derived from synced data changes after a sync. */
+const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'recovery', 'journey', 'achievements']
+
+export const useSync = () => useLiveMutation(body => request('/api/sync', { method: 'POST', body }), ALL_DATA)
+export const useStepsBackfill = () => useLiveMutation(() => request('/api/sync/steps', { method: 'POST', body: {} }), ['settings', 'journey', 'today', 'achievements', 'journal'])
+export const useSavePreferences = () =>
+  useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today'])
+export const useSaveJournal = () =>
+  useLiveMutation(({ day, entry }) => request(`/api/journal/${day}`, { method: 'PUT', body: entry, params: { mode: 'live' } }), ['journal', 'today', 'achievements'])
+export const useDeleteJournal = () =>
+  useLiveMutation(day => request(`/api/journal/${day}`, { method: 'DELETE', params: { mode: 'live' } }), ['journal', 'today', 'achievements'])
+export const useSaveNote = () =>
+  useLiveMutation(({ activityId, rpe, note }) =>
+    request(`/api/activities/${encodeURIComponent(activityId)}/note`, { method: 'PUT', body: { rpe, note }, params: { mode: 'live' } }),
+  ['activities', 'journal', 'today'])
+export const useAddResult = () =>
+  useLiveMutation(body => request('/api/results', { method: 'POST', body, params: { mode: 'live' } }), ['results', 'training'])
+export const useDeleteResult = () =>
+  useLiveMutation(id => request(`/api/results/${id}`, { method: 'DELETE', params: { mode: 'live' } }), ['results', 'training'])

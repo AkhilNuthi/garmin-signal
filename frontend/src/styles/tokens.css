@@ -1,0 +1,140 @@
+/*
+ * Design tokens. Components reference roles (--surface, --ink, --series-1…), never raw hex,
+ * so light/dark swap in one place. ThemeProvider (and the pre-paint script in index.html)
+ * always sets data-theme on <html> to the resolved theme.
+ *
+ * Data colours come from a validated categorical palette (CVD-safe adjacent pairs); each
+ * mode has its own selected steps rather than an automatic inversion.
+ */
+:root {
+  color-scheme: light;
+
+  --font-sans: 'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Manrope Variable', 'DM Sans Variable', system-ui, sans-serif;
+  --font-mono: 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-serif: 'Fraunces Variable', 'Iowan Old Style', Georgia, serif;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --bg: #f3f4ef;
+  --surface: #ffffff;
+  --surface-2: #f8f9f5;
+  --surface-sunken: #eceee8;
+  --ink: #1d211c;
+  --ink-2: #4f554d;
+  --muted: #7d837a;
+  --line: #e4e6df;
+  --line-strong: #cfd2c9;
+  --accent: #d4fa45;
+  --accent-ink: #1c2710;
+  --accent-strong: #557000;
+  --accent-soft: #f1fbd0;
+  --forest: #26362d;
+  --focus: #557000;
+  --shadow-sm: 0 1px 2px rgba(20, 26, 18, 0.06);
+  --shadow-md: 0 6px 20px rgba(20, 26, 18, 0.08);
+  --shadow-lg: 0 16px 40px rgba(20, 26, 18, 0.18);
+
+  /* chart chrome */
+  --chart-grid: #e6e7e0;
+  --chart-axis: #c3c2b7;
+  --chart-label: #858a82;
+
+  /* categorical (sports, series) — fixed order, colour follows the entity */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
+  --series-other: #9a9f97;
+
+  /* sleep stages: validated adjacent order deep → light → REM → awake */
+  --stage-deep: var(--series-1);
+  --stage-light: var(--series-3);
+  --stage-rem: var(--series-7);
+  --stage-awake: var(--series-4);
+
+  /* ordinal HR-zone ramp (single hue, light → dark) */
+  --zone-1: #86b6ef;
+  --zone-2: #5598e7;
+  --zone-3: #2a78d6;
+  --zone-4: #1c5cab;
+  --zone-5: #104281;
+
+  /* sequential magnitude ramp (heatmaps) */
+  --seq-0: var(--surface-sunken);
+  --seq-1: #cde2fb;
+  --seq-2: #9ec5f4;
+  --seq-3: #5598e7;
+  --seq-4: #256abf;
+  --seq-5: #104281;
+
+  /* status — always paired with an icon and a label */
+  --status-good: #0ca30c;
+  --status-good-text: #006300;
+  --status-warning: #fab219;
+  --status-serious: #ec835a;
+  --status-critical: #d03b3b;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0f1311;
+  --surface: #171c19;
+  --surface-2: #1d231f;
+  --surface-sunken: #121614;
+  --ink: #e8ebe4;
+  --ink-2: #b9bfb4;
+  --muted: #8e968b;
+  --line: #29302b;
+  --line-strong: #3a423c;
+  --accent: #d4fa45;
+  --accent-ink: #1c2710;
+  --accent-strong: #c8ef3a;
+  --accent-soft: #232c12;
+  --forest: #a9cdb4;
+  --focus: #d4fa45;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.55);
+
+  --chart-grid: #2a2f2b;
+  --chart-axis: #3b413c;
+  --chart-label: #8e968b;
+
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #0ca30c;
+  --series-7: #9085e9;
+  --series-8: #e66767;
+  --series-other: #6f766d;
+
+  --zone-1: #184f95;
+  --zone-2: #256abf;
+  --zone-3: #3987e5;
+  --zone-4: #6da7ec;
+  --zone-5: #9ec5f4;
+
+  --seq-1: #13304f;
+  --seq-2: #184f95;
+  --seq-3: #2a78d6;
+  --seq-4: #6da7ec;
+  --seq-5: #b7d3f6;
+
+  --status-good-text: #0ca30c;
+}

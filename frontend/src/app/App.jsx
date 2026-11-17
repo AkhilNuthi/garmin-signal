@@ -1,0 +1,35 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Layout } from './Layout.jsx'
+import { NAV_ITEMS } from './routes.jsx'
+import { ModeProvider } from './providers/ModeProvider.jsx'
+import { ThemeProvider } from './providers/ThemeProvider.jsx'
+import { ToastProvider } from './providers/ToastProvider.jsx'
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { staleTime: 60_000, retry: 1, refetchOnWindowFocus: false },
+  },
+})
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <ModeProvider>
+          <ToastProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route element={<Layout />}>
+                  <Route index element={<Navigate to="/today" replace />} />
+                  {NAV_ITEMS.map(({ path, element: Page }) => <Route key={path} path={path} element={<Page />} />)}
+                  <Route path="*" element={<Navigate to="/today" replace />} />
+                </Route>
+              </Routes>
+            </BrowserRouter>
+          </ToastProvider>
+        </ModeProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  )
+}

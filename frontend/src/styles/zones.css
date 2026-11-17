@@ -1,0 +1,56 @@
+/*
+ * Themed areas. A page root sets data-zone; these override surface tokens inside it,
+ * so shared components adopt the zone's look without zone-specific code.
+ */
+
+/* Journal — a paper notebook (light) or a leather-bound one (dark). */
+[data-zone='journal'] {
+  --surface: #fffdf7;
+  --surface-2: #faf6ea;
+  --surface-sunken: #f1ecdd;
+  --line: #e9e1cc;
+  --line-strong: #d9cfb4;
+  --ink: #2b2620;
+  --ink-2: #5b5246;
+  --muted: #8c8271;
+  --paper-rule: rgba(42, 120, 214, 0.08);
+  --paper-margin: rgba(227, 73, 72, 0.28);
+  --seq-0: #f1ecdd;
+}
+
+:root[data-theme='dark'] [data-zone='journal'] {
+  --surface: #1e1b17;
+  --surface-2: #24201b;
+  --surface-sunken: #171512;
+  --line: #352f27;
+  --line-strong: #463e33;
+  --ink: #efe8db;
+  --ink-2: #c8bda9;
+  --muted: #998f7e;
+  --paper-rule: rgba(185, 170, 140, 0.07);
+  --paper-margin: rgba(230, 103, 103, 0.25);
+  --seq-0: #171512;
+}
+
+/* Recovery — calm dusk tones (light) and night sky (dark). */
+[data-zone='recovery'] {
+  --bg-zone: linear-gradient(180deg, #eef0fa 0%, var(--bg) 340px);
+  --surface: #ffffff;
+  --surface-2: #f6f7fd;
+  --line: #e2e5f1;
+}
+
+:root[data-theme='dark'] [data-zone='recovery'] {
+  --bg-zone: linear-gradient(180deg, #121a33 0%, var(--bg) 380px);
+  --surface: #151a26;
+  --surface-2: #1a2030;
+  --line: #262d40;
+  --line-strong: #343c52;
+}
+
+/* Expedition — the hero is always a starfield; the rest follows the main theme. */
+[data-zone='expedition'] {
+  --space-ink: #eef1ff;
+  --space-ink-2: #aab3d6;
+  --space-bg: radial-gradient(120% 140% at 80% 0%, #24306b 0%, #0d1233 45%, #070a1c 100%);
+}
