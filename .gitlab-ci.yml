@@ -39,8 +39,7 @@ frontend_check:
     - npm test
     - npm run build
 
-build_container:
-  stage: container
+.docker:
   image: docker:29.5.2-cli
   services:
     - name: docker:29.5.2-dind
@@ -48,9 +47,32 @@ build_container:
   variables:
     DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: /certs
+
+# Every branch and merge request proves the image still builds (no push).
+build_container:
+  extends: .docker
+  stage: container
   script:
-    - docker info
-    - docker build --pull --tag "${CI_PROJECT_NAME}:${CI_COMMIT_SHA}" .
+    - docker build --pull --build-arg VERSION="$CI_COMMIT_SHORT_SHA" --build-arg REVISION="$CI_COMMIT_SHA" --tag "$CI_PROJECT_NAME:$CI_COMMIT_SHA" .
   rules:
-    - exists:
-        - Dockerfile
+    - if: $CI_COMMIT_TAG
+      when: never
+    - exists: [Dockerfile]
+
+# A version tag (v1.2.3) publishes a multi-architecture image to the GitLab Container Registry:
+#   registry.gitlab.com/<namespace>/<project>:1.2.3  and  :latest
+publish_image:
+  extends: .docker
+  stage: container
+  script:
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker run --privileged --rm tonistiigi/binfmt --install arm64
+    - docker buildx create --use --name signal-builder
+    - >
+      docker buildx build --pull --push
+      --platform linux/amd64,linux/arm64
+      --build-arg VERSION="$VERSION" --build-arg REVISION="$CI_COMMIT_SHA"
+      --tag "$CI_REGISTRY_IMAGE:$VERSION" --tag "$CI_REGISTRY_IMAGE:latest" .
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
