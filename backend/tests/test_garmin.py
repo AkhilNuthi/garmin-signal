@@ -121,3 +121,38 @@ def test_token_endpoint_plain_text_jwt_response(monkeypatch):
     monkeypatch.setattr("app.garmin.requests.post", post)
     client = GarminClient(api_key="test-key", base_url="https://example.test")
     assert client.access_token() == token
+
+
+def test_chunks_are_inclusive_without_gaps_or_overlaps():
+    from datetime import date
+
+    from app.garmin import iter_chunks
+
+    chunks = list(iter_chunks(date(2026, 1, 1), date(2026, 3, 1), days=28))
+    assert chunks[0] == (date(2026, 1, 1), date(2026, 1, 28))
+    assert chunks[-1][1] == date(2026, 3, 1)
+    assert all((b[0] - a[1]).days == 1 for a, b in zip(chunks, chunks[1:], strict=False))
+    assert list(iter_chunks(date(2026, 1, 2), date(2026, 1, 1))) == []
+
+
+def test_rate_limited_requests_back_off_and_retry(monkeypatch):
+    class Response:
+        def __init__(self, status_code, headers=None):
+            self.status_code = status_code
+            self.headers = headers or {}
+            self.content = b'{"ok": true}'
+
+        def json(self):
+            return {"ok": True}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(response=self)
+
+    responses = [Response(429, {"Retry-After": "2"}), Response(503), Response(200)]
+    sleeps = []
+    monkeypatch.setattr("app.garmin.requests.get", lambda *a, **k: responses.pop(0))
+    client = GarminClient(api_key="secret", base_url="https://example.test", sleep=sleeps.append)
+    client._token, client._expires_at = "cached", int(time.time()) + 5000
+    assert client.get("/x") == {"ok": True}
+    assert sleeps == [2.0, 2.0]
