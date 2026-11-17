@@ -1,38 +1,160 @@
+"""Deterministic synthetic athlete used by demo mode.
+
+Generated relative to "today" with a fixed seed, so every visitor sees the same
+story: a multisport runner ~700 days into their step expedition.
+"""
 from __future__ import annotations
 
+import random
+from dataclasses import dataclass, field
 from datetime import date, timedelta
+from functools import lru_cache
 from typing import Any
 
+JOURNEY_DAYS = 700
+WELLNESS_DAYS = 180
+ACTIVITY_WEEKS = 26
 
-def synthetic_data() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], float]:
-    today = date.today()
-    activities: list[dict[str, Any]] = []
-    schedule = [(0, "Run", 5400, 7600, 148), (2, "Badminton", 4200, 0, 151), (4, "Run", 3000, 5000, 158), (5, "Football", 5100, 0, 146), (6, "Run", 3600, 5000, 142)]
-    for week in range(13):
-        for offset, sport, duration, distance, hr in schedule:
-            day = today - timedelta(days=week * 7 + ((today.weekday() - offset) % 7))
-            if day > today:
-                day -= timedelta(days=7)
-            jitter = ((week * 23 + offset * 11) % 9 - 4) * 35
-            d = distance * (1 + ((week + offset) % 5) * 0.025) if distance else None
-            t = max(1200, duration + jitter)
-            activities.append({
-                "activity_id": f"demo-{day.isoformat()}-{sport}-{week}", "start_date": day.isoformat(), "sport": sport,
-                "name": f"{sport} session", "duration_seconds": t, "distance_meters": d,
-                "average_hr": hr + (week % 4 - 1), "max_hr": hr + 35, "average_speed": (d / t if d else None),
-                "calories": None, "training_effect": None, "raw": {"demo": True},
+# (weekday, sport, base seconds, base metres, avg HR, start time, TE label)
+WEEKLY_PLAN = (
+    (0, "Run", 2700, 7200, 146, "06:15", "BASE"),
+    (1, "Badminton", 4200, None, 151, "19:30", "ANAEROBIC_CAPACITY"),
+    (2, "Run", 2400, 6000, 158, "06:10", "TEMPO"),
+    (3, "Walk", 3000, 3800, 104, "18:00", "RECOVERY"),
+    (4, "Football", 5100, None, 149, "20:00", "VO2MAX"),
+    (5, "Run", 4500, 12000, 143, "07:00", "BASE"),
+)
+JOURNAL_NOTES = (
+    (2, 4, 4, "Legs felt springy on the tempo. Kept it controlled.", ["great sleep"]),
+    (5, 3, 2, "Long day at work, skipped the cooldown.", ["work stress"]),
+    (9, 5, 4, "Football was electric — scored twice!", ["race"]),
+    (13, 3, 3, "Easy walk, calves still a bit sore.", ["sore"]),
+    (16, 4, 5, "Long run along the lake. Perfect weather.", ["great sleep"]),
+    (20, 2, 2, "Slept badly, took a rest day.", ["rest day"]),
+    (24, 4, 4, "Badminton doubles, good rallies.", []),
+)
+
+
+@dataclass
+class DemoDataset:
+    activities: list[dict[str, Any]] = field(default_factory=list)
+    daily: list[dict[str, Any]] = field(default_factory=list)
+    step_days: list[dict[str, Any]] = field(default_factory=list)
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    results: list[dict[str, Any]] = field(default_factory=list)
+    preferences: dict[str, Any] = field(default_factory=dict)
+
+
+def _zones(rng: random.Random, seconds: float, hr: float) -> dict[str, float]:
+    intensity = max(0.0, min(1.0, (hr - 100) / 70))
+    weights = [max(0.02, 1 - intensity * 1.6), 0.6 - intensity * 0.3, 0.3 + intensity * 0.2, intensity * 0.5, max(0.0, intensity - 0.6)]
+    total = sum(weights)
+    return {f"hr_zone_{n + 1}_s": round(seconds * w / total * rng.uniform(0.9, 1.1)) for n, w in enumerate(weights)}
+
+
+def _activities(rng: random.Random, today: date) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for week in range(ACTIVITY_WEEKS):
+        monday = today - timedelta(days=today.weekday() + 7 * week)
+        progression = 1 + (ACTIVITY_WEEKS - week) * 0.006
+        for weekday, sport, seconds, metres, hr, start, label in WEEKLY_PLAN:
+            day = monday + timedelta(days=weekday)
+            if day > today or rng.random() < 0.08:
+                continue
+            duration = max(1200.0, seconds * rng.uniform(0.85, 1.15))
+            distance = metres * rng.uniform(0.9, 1.12) * (progression if sport == "Run" else 1) if metres else None
+            avg_hr = hr + rng.randint(-4, 4)
+            load = duration / 60 * max(avg_hr - 60, 0) / 100 * rng.uniform(2.2, 2.8)
+            rows.append({
+                "activity_id": f"demo-{day.isoformat()}-{sport.lower()}", "start_date": day.isoformat(), "start_time_local": start,
+                "sport": sport, "name": {"Run": "Morning run", "Badminton": "Badminton doubles", "Walk": "Evening walk",
+                                         "Football": "5-a-side football"}[sport],
+                "duration_seconds": round(duration), "distance_meters": round(distance) if distance else None,
+                "average_hr": avg_hr, "max_hr": avg_hr + rng.randint(22, 34),
+                "average_speed": distance / duration if distance else None, "max_speed": None,
+                "calories": round(duration / 60 * 10.5), "training_effect": round(rng.uniform(2.4, 4.2), 1),
+                "anaerobic_te": round(rng.uniform(0.5, 2.8), 1), "te_label": label, "training_load": round(load, 1),
+                **_zones(rng, duration, avg_hr),
+                "steps": round(distance / 1.05) if sport == "Run" and distance else None,
+                "cadence_spm": round(rng.uniform(162, 172), 1) if sport == "Run" else None,
+                "stride_cm": round(rng.uniform(98, 108), 1) if sport == "Run" else None,
+                "elevation_gain_m": round(rng.uniform(20, 140)) if sport in ("Run", "Walk") else None,
+                "location_name": "Demo City", "is_pr": 1 if sport == "Run" and week in (2, 7, 11, 19, 23) else 0,
+                "moderate_min": round(duration / 60 * 0.4), "vigorous_min": round(duration / 60 * 0.3),
             })
-    metrics = []
-    for offset in range(90):
-        d = today - timedelta(days=offset)
-        metrics.append({
-            "metric_date": d.isoformat(), "sleep_seconds": 7 * 3600 + (offset % 5 - 2) * 900,
-            "sleep_score": 68 + (offset * 3 % 25), "hrv_ms": 48 + (offset * 7 % 14) - (5 if offset % 13 == 0 else 0),
-            "resting_hr": 55 + (offset * 2 % 5), "body_battery": 62 + (offset * 11 % 31),
-            "stress": 24 + (offset * 5 % 22), "raw": {"demo": True},
+    # A recent long run so the "Double digits" badge and forecast have something to show.
+    long_day = today - timedelta(days=today.weekday() + 1) if today.weekday() != 6 else today - timedelta(days=7)
+    rows.append({**rows[0], "activity_id": f"demo-{long_day.isoformat()}-long", "start_date": long_day.isoformat(),
+                 "start_time_local": "05:45", "name": "Sunday long run", "sport": "Run", "duration_seconds": 3960,
+                 "distance_meters": 12100, "average_hr": 149, "training_load": 168.0, "te_label": "AEROBIC_BASE", "is_pr": 1})
+    return rows
+
+
+def _wellness(rng: random.Random, today: date, activities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    loads: dict[str, float] = {}
+    for a in activities:
+        loads[a["start_date"]] = loads.get(a["start_date"], 0) + (a.get("training_load") or 0)
+    rows = []
+    hrv_baseline = 52.0
+    for offset in range(WELLNESS_DAYS - 1, -1, -1):
+        day = today - timedelta(days=offset)
+        yesterday_load = loads.get((day - timedelta(days=1)).isoformat(), 0)
+        fatigue = min(1.0, yesterday_load / 260)
+        sleep = rng.gauss(7.2, 0.6) * 3600 - fatigue * 900
+        deep, rem = sleep * rng.uniform(0.14, 0.2), sleep * rng.uniform(0.18, 0.24)
+        awake = rng.uniform(600, 2400)
+        hrv = hrv_baseline + rng.gauss(0, 4) - fatigue * 6
+        score = max(40, min(96, round(62 + (sleep / 3600 - 6) * 12 + rng.gauss(0, 5))))
+        bb_high = max(35, min(100, round(score * 0.9 + rng.gauss(8, 6))))
+        rows.append({
+            "metric_date": day.isoformat(), "sleep_seconds": round(sleep), "sleep_score": score,
+            "sleep_qualifier": "EXCELLENT" if score >= 90 else "GOOD" if score >= 80 else "FAIR" if score >= 60 else "POOR",
+            "sleep_need_min": 480 + round(fatigue * 40), "deep_s": round(deep), "rem_s": round(rem), "awake_s": round(awake),
+            "light_s": round(sleep - deep - rem), "hrv_ms": round(hrv), "hrv_weekly_avg": round(hrv_baseline + rng.gauss(0, 1.5)),
+            "hrv_balanced_low": 46, "hrv_balanced_high": 60,
+            "hrv_status": "BALANCED" if hrv >= 46 else "UNBALANCED", "resting_hr": round(52 + fatigue * 4 + rng.gauss(0, 1.2)),
+            "stress": round(rng.uniform(18, 38)), "stress_qualifier": rng.choice(["CALM", "BALANCED", "STRESSFUL"]),
+            "body_battery": bb_high, "bb_high": bb_high, "bb_low": max(5, bb_high - round(rng.uniform(45, 75))),
+            "bb_charged": round(rng.uniform(45, 80)), "bb_drained": round(rng.uniform(45, 80)),
+            "intensity_moderate": round(rng.uniform(5, 35)), "intensity_vigorous": round(yesterday_load / 8 + rng.uniform(0, 10)),
+            "intensity_goal": 150, "calories_active": round(rng.uniform(450, 1100)), "calories_total": round(rng.uniform(2200, 2900)),
+            "floors_up": round(rng.uniform(4, 22)), "floors_goal": 10, "respiration_avg": round(rng.uniform(13, 16), 1),
+            "spo2_avg": round(rng.uniform(94, 98)), "vo2max": round(49 + (WELLNESS_DAYS - offset) * 0.012, 1) if offset % 3 == 0 else None,
         })
-    results = [
-        {"event_date": (today - timedelta(days=48)).isoformat(), "distance_meters": 5000, "time_seconds": 1510, "label": "5K time trial"},
-        {"event_date": (today - timedelta(days=19)).isoformat(), "distance_meters": 10000, "time_seconds": 3240, "label": "10K race"},
-    ]
-    return activities, metrics, results, 53.0
+        hrv_baseline += rng.uniform(-0.1, 0.12)
+    return rows
+
+
+def _steps(rng: random.Random, today: date) -> list[dict[str, Any]]:
+    rows = []
+    for offset in range(JOURNEY_DAYS - 1, -1, -1):
+        day = today - timedelta(days=offset)
+        base = 11_000 if day.weekday() >= 5 else 9_200
+        steps = max(1500, round(rng.gauss(base, 2600)))
+        if offset == 0:
+            steps = round(steps * 0.6)  # the day isn't over yet
+        rows.append({"step_date": day.isoformat(), "steps": steps, "step_goal": 9000,
+                     "distance_m": round(steps * rng.uniform(0.74, 0.79))})
+    return rows
+
+
+def _entries(today: date) -> list[dict[str, Any]]:
+    return [{"date": (today - timedelta(days=offset)).isoformat(), "mood": mood, "energy": energy, "note": note, "tags": tags,
+             "updated_at": None} for offset, mood, energy, note, tags in JOURNAL_NOTES]
+
+
+@lru_cache(maxsize=2)
+def dataset(today: date) -> DemoDataset:
+    rng = random.Random(42)
+    activities = _activities(rng, today)
+    return DemoDataset(
+        activities=activities,
+        daily=_wellness(rng, today, activities),
+        step_days=_steps(rng, today),
+        entries=_entries(today),
+        results=[
+            {"result_id": 1, "event_date": (today - timedelta(days=48)).isoformat(), "distance_meters": 5000, "time_seconds": 1510, "label": "5K time trial"},
+            {"result_id": 2, "event_date": (today - timedelta(days=19)).isoformat(), "distance_meters": 10000, "time_seconds": 3240, "label": "10K race"},
+        ],
+        preferences={"garmin_10k_minutes": 53.0, "journey_start_date": (today - timedelta(days=JOURNEY_DAYS - 1)).isoformat()},
+    )
