@@ -68,7 +68,9 @@ publish_image:
     - VERSION="${CI_COMMIT_TAG#v}"
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
     - docker run --privileged --rm tonistiigi/binfmt --install arm64
-    - docker buildx create --use --name signal-builder
+    # buildx cannot read dind's TLS settings from the environment; give it a named context.
+    - docker context create signal-dind
+    - docker buildx create --use --name signal-builder signal-dind
     - >
       docker buildx build --pull --push
       --platform linux/amd64,linux/arm64

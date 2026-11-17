@@ -2,6 +2,14 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.2] - 2026-11-18
+
+### Fixed
+- Image publishing in CI: `buildx` now uses a named Docker context, which Docker-in-Docker requires.
+
+### Changed
+- Multi-architecture builds compile the web app once, natively, instead of again under ARM emulation; a full two-architecture build now takes about a minute locally.
+
 ## [0.2.1] - 2026-11-18
 
 ### Added
