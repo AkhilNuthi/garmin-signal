@@ -125,6 +125,11 @@ def test_steps_backfill_requires_start_date_then_skips_known_chunks(client, monk
     assert [c[1] for c in fake.calls] == ["2026-09-01", "2026-09-29", "2026-10-27"]
 
 
+def test_demo_is_read_only(client):
+    assert client.post("/api/results?mode=demo", json={"event_date": "2026-10-01", "distance_meters": 5000, "time_seconds": 1500}).status_code == 403
+    assert client.put("/api/activities/demo-1/note?mode=demo", json={"rpe": 7, "note": "test"}).status_code == 403
+    assert client.put("/api/journal/2026-11-01?mode=demo", json={"mood": 3}).status_code == 403
+
 
 def test_health_requests_include_diagnostic_request_id(client):
     response = client.get("/api/health")
@@ -145,3 +150,13 @@ def test_logs_endpoint_returns_structured_entries(client, monkeypatch, tmp_path)
 
 def test_logs_endpoint_rejects_unsafe_filters(client):
     assert client.get("/api/logs?level=secret").status_code == 422
+
+
+def test_request_logs_template_paths_without_activity_ids(client):
+    from app.observability import recent_logs
+
+    response = client.put("/api/activities/private-activity-id/note?mode=live", json={"rpe": 5, "note": ""})
+    assert response.status_code == 404
+    entry = next(row for row in reversed(recent_logs()) if row.get("request_id") == response.headers["x-request-id"])
+    assert entry["route"] == "/api/activities/{activity_id}/note"
+    assert "private-activity-id" not in str(entry)
