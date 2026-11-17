@@ -1,13 +1,22 @@
+"""Small read-only client for Garmin's documented Personal API."""
 from __future__ import annotations
 
 import base64
 import json
-import os
 import time
+from collections.abc import Callable, Iterator
 from datetime import date, timedelta
 from typing import Any
 
 import requests
+
+from . import config
+from .observability import logger
+
+RETRYABLE_STATUS = {429, 502, 503, 504}
+MAX_RETRIES = 3
+# Garmin does not document range limits; 28-day windows are accepted by every endpoint we call.
+CHUNK_DAYS = 28
 
 
 class GarminApiError(RuntimeError):
@@ -16,14 +25,24 @@ class GarminApiError(RuntimeError):
         self.status_code = status_code
 
 
-class GarminClient:
-    """Small read-only client for Garmin's documented Personal API."""
+def iter_chunks(start: date, end: date, days: int = CHUNK_DAYS) -> Iterator[tuple[date, date]]:
+    """Inclusive, gap-free windows of at most ``days`` days covering ``start..end``."""
+    cursor = start
+    while cursor <= end:
+        chunk_end = min(cursor + timedelta(days=days - 1), end)
+        yield cursor, chunk_end
+        cursor = chunk_end + timedelta(days=1)
 
-    def __init__(self, api_key: str | None = None, base_url: str | None = None):
-        self.api_key = (api_key if api_key is not None else os.getenv("GARMIN_PERSONAL_API_KEY", "")).strip()
-        self.base_url = (base_url or os.getenv("GARMIN_API_BASE", "https://personal.connectapi.garmin.com")).rstrip("/")
+
+class GarminClient:
+    def __init__(self, api_key: str | None = None, base_url: str | None = None, sleep: Callable[[float], None] = time.sleep):
+        self.api_key = (api_key if api_key is not None else config.garmin_api_key()).strip()
+        self.base_url = (base_url or config.garmin_api_base()).rstrip("/")
         self._token: str | None = None
         self._expires_at = 0
+        self._sleep = sleep
+
+    # --- auth & transport ---------------------------------------------------------------------
 
     @staticmethod
     def _jwt_exp(token: str) -> int:
@@ -62,59 +81,83 @@ class GarminClient:
 
     def get(self, path: str, params: dict[str, Any] | None = None, retry_auth: bool = True) -> Any:
         token = self.access_token()
-        try:
-            response = requests.get(
-                f"{self.base_url}{path}",
-                headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-                params=params,
-                timeout=35,
-            )
-            if response.status_code == 401 and retry_auth:
-                self.access_token(force_refresh=True)
-                return self.get(path, params=params, retry_auth=False)
-            response.raise_for_status()
-            if not response.content:
-                return None
-            return response.json()
-        except requests.RequestException as exc:
-            raise GarminApiError(_safe_response_error(exc, "Garmin data request failed"), _status_code(exc)) from exc
-
-    def sync(self, start_date: date, end_date: date) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        activities: list[dict[str, Any]] = []
-        offset = 0
-        page_size = 100
+        attempt = 0
         while True:
-            page = self.get(
+            try:
+                response = requests.get(
+                    f"{self.base_url}{path}",
+                    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                    params=params,
+                    timeout=35,
+                )
+                if response.status_code == 401 and retry_auth:
+                    self.access_token(force_refresh=True)
+                    return self.get(path, params=params, retry_auth=False)
+                if response.status_code in RETRYABLE_STATUS and attempt < MAX_RETRIES:
+                    attempt += 1
+                    self._sleep(_retry_delay(response, attempt))
+                    continue
+                response.raise_for_status()
+                if not response.content:
+                    return None
+                return response.json()
+            except requests.RequestException as exc:
+                raise GarminApiError(_safe_response_error(exc, "Garmin data request failed"), _status_code(exc)) from exc
+
+    # --- endpoints ----------------------------------------------------------------------------
+
+    def activities(self, start: date, end: date, page_size: int = 100) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        offset = 0
+        while True:
+            page = _list_payload(self.get(
                 "/activitylist-service/activities/search/activities",
-                {"start": offset, "limit": page_size, "startDate": start_date.isoformat(), "endDate": end_date.isoformat()},
-            )
-            rows = _list_payload(page)
-            activities.extend(item for item in rows if isinstance(item, dict))
-            if len(rows) < page_size:
-                break
+                {"start": offset, "limit": page_size, "startDate": start.isoformat(), "endDate": end.isoformat()},
+            ))
+            rows.extend(item for item in page if isinstance(item, dict))
+            if len(page) < page_size:
+                return rows
             offset += page_size
-        daily: list[dict[str, Any]] = []
-        # Garmin endpoints have different range limits; request bounded chunks.
-        cursor = start_date
-        while cursor <= end_date:
-            chunk_end = min(cursor + timedelta(days=27), end_date)
-            from_s, to_s = cursor.isoformat(), chunk_end.isoformat()
-            for path, params in (
-                ("/sleep-service/sleep/dailySleepSummariesByDate", {"startDate": from_s, "endDate": to_s}),
-                (f"/hrv-service/hrv/daily/{from_s}/{to_s}", None),
-                ("/usersummary-service/v2/dailysummaries", {"startDate": from_s, "endDate": to_s}),
-                ("/wellness-service/wellness/bodyBattery/reports/daily", {"startDate": from_s, "endDate": to_s}),
-            ):
-                try:
-                    result = self.get(path, params)
-                except GarminApiError as exc:
-                    # A device or account may not provide every wellness metric.
-                    if exc.status_code == 404:
-                        continue
-                    raise
-                daily.extend(_list_payload(result))
-            cursor = chunk_end + timedelta(days=1)
-        return activities, _merge_daily(daily)
+
+    def sleep_summaries(self, start: date, end: date) -> list[Any]:
+        return _list_payload(self.get("/sleep-service/sleep/dailySleepSummariesByDate", _range(start, end)))
+
+    def hrv_summaries(self, start: date, end: date) -> list[Any]:
+        return _list_payload(self.get(f"/hrv-service/hrv/daily/{start.isoformat()}/{end.isoformat()}"))
+
+    def daily_summaries(self, start: date, end: date) -> list[Any]:
+        return _list_payload(self.get("/usersummary-service/v2/dailysummaries", _range(start, end)))
+
+    def body_battery(self, start: date, end: date) -> list[Any]:
+        return _list_payload(self.get("/wellness-service/wellness/bodyBattery/reports/daily", _range(start, end)))
+
+    def vo2max(self, start: date, end: date) -> list[Any]:
+        return _list_payload(self.get(f"/metrics-service/metrics/maxmet/daily/{start.isoformat()}/{end.isoformat()}"))
+
+    def daily_steps(self, start: date, end: date) -> list[Any]:
+        return _list_payload(self.get(f"/usersummary-service/stats/steps/daily/{start.isoformat()}/{end.isoformat()}"))
+
+    def wellness_sources(self) -> dict[str, Callable[[date, date], list[Any]]]:
+        """Daily wellness endpoints keyed by the raw-JSON namespace they are stored under."""
+        return {
+            "summary": self.daily_summaries,
+            "sleep": self.sleep_summaries,
+            "hrv": self.hrv_summaries,
+            "body_battery": self.body_battery,
+        }
+
+
+def _range(start: date, end: date) -> dict[str, str]:
+    return {"startDate": start.isoformat(), "endDate": end.isoformat()}
+
+
+def _retry_delay(response: Any, attempt: int) -> float:
+    headers = getattr(response, "headers", None) or {}
+    try:
+        retry_after = headers.get("Retry-After")
+        return min(30.0, max(0.0, float(retry_after)))
+    except (AttributeError, TypeError, ValueError):
+        return float(2 ** (attempt - 1))
 
 
 def _safe_response_error(exc: requests.RequestException, prefix: str) -> str:
@@ -126,6 +169,8 @@ def _safe_response_error(exc: requests.RequestException, prefix: str) -> str:
     code = f" (HTTP {response.status_code})" if response is not None else ""
     if response is not None and response.status_code == 401 and prefix == "Token exchange failed":
         return "Garmin rejected the Personal API key (HTTP 401). Check that the key is complete, active, and created while signed in to the Garmin Connect account you want to sync. Replace it in backend/.env if needed, then restart the API."
+    if response is not None and response.status_code == 429:
+        return f"{prefix}{code}: Garmin is rate limiting requests. Wait a few minutes and try again."
     return f"{prefix}{code}. Check Garmin Connect access and try again."
 
 
@@ -133,27 +178,21 @@ def _status_code(exc: requests.RequestException) -> int | None:
     return exc.response.status_code if exc.response is not None else None
 
 
+_LIST_KEYS = ("activities", "dailySleepDTO", "sleepSummaries", "hrvSummaries", "dailySummaries",
+              "bodyBatteryValues", "values", "data", "items")
+
+
 def _list_payload(payload: Any) -> list[Any]:
     if isinstance(payload, list):
         return payload
     if isinstance(payload, dict):
-        for key in ("activities", "dailySleepDTO", "sleepSummaries", "hrvSummaries", "dailySummaries", "bodyBatteryValues", "data", "items"):
+        for key in _LIST_KEYS:
             candidate = payload.get(key)
             if isinstance(candidate, list):
                 return candidate
-        # A daily endpoint may return a single object.
+        if not payload:
+            return []
+        # A daily endpoint may return a single object; log its shape (keys only) for diagnostics.
+        logger.debug("single-object Garmin payload", extra={"payload_keys": sorted(payload)[:20]})
         return [payload]
     return []
-
-
-def _merge_daily(rows: list[Any]) -> list[dict[str, Any]]:
-    merged: dict[str, dict[str, Any]] = {}
-    for item in rows:
-        if not isinstance(item, dict):
-            continue
-        day = item.get("calendarDate") or item.get("date") or item.get("startDate")
-        if not day:
-            continue
-        day = str(day)[:10]
-        merged.setdefault(day, {"calendarDate": day}).update(item)
-    return list(merged.values())
