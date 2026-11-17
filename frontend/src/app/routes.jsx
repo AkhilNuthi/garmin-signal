@@ -3,7 +3,9 @@ import { BookOpen, Dumbbell, HeartPulse, LayoutDashboard, Rocket, Settings2 } fr
 
 // Each page is its own chunk; only the visited page's code is downloaded.
 export const TodayPage = lazy(() => import('../pages/today/TodayPage.jsx'))
+export const JournalPage = lazy(() => import('../pages/journal/JournalPage.jsx'))
 
 export const NAV_ITEMS = [
   { path: '/today', label: 'Today', icon: LayoutDashboard, key: 't', element: TodayPage },
+  { path: '/journal', label: 'Journal', icon: BookOpen, key: 'j', element: JournalPage },
 ]
