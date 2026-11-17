@@ -5,9 +5,11 @@ import { BookOpen, Dumbbell, HeartPulse, LayoutDashboard, Rocket, Settings2 } fr
 export const TodayPage = lazy(() => import('../pages/today/TodayPage.jsx'))
 export const JournalPage = lazy(() => import('../pages/journal/JournalPage.jsx'))
 export const TrainingPage = lazy(() => import('../pages/training/TrainingPage.jsx'))
+export const RecoveryPage = lazy(() => import('../pages/recovery/RecoveryPage.jsx'))
 
 export const NAV_ITEMS = [
   { path: '/today', label: 'Today', icon: LayoutDashboard, key: 't', element: TodayPage },
   { path: '/journal', label: 'Journal', icon: BookOpen, key: 'j', element: JournalPage },
   { path: '/training', label: 'Training', icon: Dumbbell, key: 'r', element: TrainingPage },
+  { path: '/recovery', label: 'Recovery', icon: HeartPulse, key: 'h', element: RecoveryPage, short: 'Recover' },
 ]
