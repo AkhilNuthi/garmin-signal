@@ -98,6 +98,15 @@ def _m4_home(db: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
 
 
+def _m5_predictions(db: sqlite3.Connection) -> None:
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS predictions (
+            model TEXT NOT NULL, model_version TEXT NOT NULL, target TEXT NOT NULL, target_date TEXT NOT NULL,
+            point REAL NOT NULL, lo REAL, hi REAL, coverage REAL, baseline_skill REAL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (model, target, target_date))""")
+
+
 Migration = tuple[int, str, Callable[[sqlite3.Connection], None]]
 
 MIGRATIONS: list[Migration] = [
@@ -105,6 +114,7 @@ MIGRATIONS: list[Migration] = [
     (2, "extended activity and wellness columns", _m2_columns),
     (3, "daily steps, journal entries and sync state", _m3_tables),
     (4, "home location for the expedition", _m4_home),
+    (5, "predictions inbox for the ML service", _m5_predictions),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

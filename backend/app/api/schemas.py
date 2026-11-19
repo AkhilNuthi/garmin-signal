@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from .. import clock
 
@@ -49,6 +49,28 @@ class PreferencesPatch(BaseModel):
         if value is not None and not (date(2005, 1, 1) <= value <= clock.today()):
             raise ValueError("journey_start_date must be between 2005-01-01 and today")
         return value
+
+
+class PredictionItem(BaseModel):
+    target: str = Field(pattern=r"^[a-z0-9_]{1,40}$", description="What is predicted, e.g. 'hrv_ln_rmssd'")
+    target_date: date
+    point: float = Field(allow_inf_nan=False)
+    lo: float | None = Field(default=None, allow_inf_nan=False)
+    hi: float | None = Field(default=None, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def ordered(self) -> PredictionItem:
+        if (self.lo is not None and self.lo > self.point) or (self.hi is not None and self.hi < self.point):
+            raise ValueError("expected lo <= point <= hi")
+        return self
+
+
+class PredictionBatch(BaseModel):
+    model: str = Field(pattern=r"^[a-z0-9_.-]{1,60}$")
+    model_version: str = Field(min_length=1, max_length=40)
+    coverage: float | None = Field(default=None, gt=0, lt=1, description="Nominal coverage of [lo, hi], e.g. 0.8")
+    baseline_skill: float | None = Field(default=None, allow_inf_nan=False, description="Backtest MASE vs the naive baseline")
+    predictions: list[PredictionItem] = Field(min_length=1, max_length=1000)
 
 
 class HomeRequest(BaseModel):

@@ -99,6 +99,33 @@ When a home is set, `/api/journey` adds:
 - `next_geo_milestone`
 - landmarks that are great-circle distances to real cities
 
+## ML service hooks (v1)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
+| `POST` | `/api/v1/predictions` | Needs `Authorization: Bearer <ML_INGEST_TOKEN>`. Returns 503 when no token is configured and 401 when the token is wrong. |
+| `GET` | `/api/v1/predictions?target=&since=` | Stored predictions. |
+
+`POST /api/v1/predictions` body:
+
+```json
+{"model": "recovery_next_day", "model_version": "2026.11.20-1", "coverage": 0.8, "baseline_skill": 0.82,
+ "predictions": [{"target": "hrv_ln_rmssd", "target_date": "2026-11-21", "point": 3.9, "lo": 3.7, "hi": 4.1}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `coverage` | Nominal coverage of `[lo, hi]`, for example 0.8 for an 80% interval. |
+| `baseline_skill` | Backtest MASE against the naive baseline. |
+
+- Values must be finite and satisfy `lo ≤ point ≤ hi`.
+- A new post for the same model, target and date replaces the stored row.
+
+## Automatic sync
+
+While the app runs with a Garmin key configured, it syncs once a day at `SYNC_DAILY_AT`: `HH:MM` in `APP_TIMEZONE`, default `06:00`, or `off`. It uses the same incremental sync and lock as the Sync button, so a manual sync and the scheduled one never overlap.
+
 ## Derived metrics
 
 Every derived number carries a `methodology` object (`readiness.methodology`, `load.methodology`, `forecast.methodology`, `intensity_week.methodology`, `observations_methodology`, journey `methodology`, and `load_method.methodology` for training load):
