@@ -56,27 +56,6 @@ def run(day_offset, load=None, hr=150, seconds=3600, sport="Run"):
             **{f"hr_zone_{n}_s": 60.0 * n for n in range(1, 6)}}
 
 
-def test_acwr_matches_hand_computation():
-    acts = [run(i, load=100) for i in range(28)]  # 100/day for 4 weeks
-    acts += [run(i, load=100, sport="Football") for i in range(3)]  # +300 in the acute week
-    series = training.load_series(acts, TODAY - timedelta(days=6), TODAY, factor=2.5)
-    assert series["acwr"]["acute"] == 1000 and series["acwr"]["chronic"] == 775
-    assert series["acwr"]["ratio"] == pytest.approx(1.29, abs=0.01)
-    assert series["acwr"]["band"] == "optimal"
-
-
-def test_acwr_needs_28_days_of_history():
-    series = training.load_series([run(i, load=50) for i in range(10)], TODAY - timedelta(days=6), TODAY, factor=2.5)
-    assert series["acwr"]["available"] is False and series["acwr"]["ratio"] is None
-
-
-def test_proxy_is_calibrated_onto_garmin_scale():
-    acts = [run(i, load=180) for i in range(5)]  # proxy = 60 * 0.9 = 54 → factor 3.33
-    assert training.proxy_factor(acts) == pytest.approx(180 / 54)
-    load, source = training.activity_load(run(0, load=None), training.proxy_factor(acts))
-    assert source == "estimated" and load == pytest.approx(180)
-
-
 def test_training_view_aggregates_zones_sports_and_records():
     acts = [run(i, load=80) for i in range(0, 14, 2)] + [run(1, load=60, sport="Badminton")]
     view = training.training_view(acts, [], [], {}, days=14, sport=None, today=TODAY)
@@ -95,7 +74,7 @@ def wellness(i, **overrides):
 
 
 def test_readiness_scores_components_at_their_boundaries():
-    history = [wellness(i) for i in range(1, 20)]
+    history = [wellness(i) for i in range(1, 30)]
     best = recovery.readiness(wellness(0, hrv_ms=60, resting_hr=50), history)
     assert {c["key"]: c["score"] for c in best["components"]} == {"hrv": 100, "sleep": 80, "resting_hr": 100, "body_battery": 90}
     worst = recovery.readiness(wellness(0, hrv_ms=40, resting_hr=57, sleep_score=10, bb_high=5), history)
@@ -105,13 +84,13 @@ def test_readiness_scores_components_at_their_boundaries():
 
 def test_readiness_renormalises_missing_components_and_needs_two():
     partial = recovery.readiness({"metric_date": TODAY.isoformat(), "sleep_score": 70, "bb_high": 50}, [])
-    assert partial["score"] == round((70 * 0.30 + 50 * 0.15) / 0.45)
+    assert partial["score"] == round((70 * 0.20 + 50 * 0.15) / 0.35)
     assert sum(c["weight"] for c in partial["components"]) == pytest.approx(1, abs=0.02)
     assert recovery.readiness({"metric_date": TODAY.isoformat(), "sleep_score": 70}, []) is None
 
 
 def test_rhr_baseline_excludes_the_day_itself():
-    history = [wellness(i, resting_hr=50) for i in range(1, 10)] + [wellness(0, resting_hr=90)]
+    history = [wellness(i, resting_hr=50) for i in range(1, 20)] + [wellness(0, resting_hr=90)]
     result = recovery.readiness(history[-1], history)
     rhr = next(c for c in result["components"] if c["key"] == "resting_hr")
     assert "50 bpm" in rhr["reference"] and rhr["score"] == 20

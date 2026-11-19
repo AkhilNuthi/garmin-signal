@@ -6,7 +6,7 @@ import { RangeBars } from '../../components/charts/RangeBars.jsx'
 import { StackedBars } from '../../components/charts/StackedBars.jsx'
 import { Legend } from '../../components/charts/Tooltip.jsx'
 import { READINESS_TONE, SLEEP_STAGES } from '../../components/readiness.js'
-import { Card, CardHeader, EmptyState, ErrorState, InfoTip, Pill, ProgressBar, Ring, Segmented, Skeleton } from '../../components/ui/index.jsx'
+import { Card, CardHeader, EmptyState, ErrorState, InfoTip, MethodChip, Pill, ProgressBar, Ring, Segmented, Skeleton } from '../../components/ui/index.jsx'
 import { formatDate, formatNumber, humanizeLabel } from '../../lib/format.js'
 import page from '../page.module.css'
 import styles from './recovery.module.css'
@@ -86,6 +86,8 @@ function Small({ label, value, hint }) {
   )
 }
 
+const WEIGHT_LABELS = { hrv: 'HRV', sleep: 'sleep score', sleep_duration: 'sleep duration', resting_hr: 'resting HR', body_battery: 'Body Battery' }
+
 function ReadinessExplainer({ readiness, weights }) {
   if (!readiness) {
     return <Card><CardHeader kicker="Today" title="Readiness" /><EmptyState icon={HeartPulse} title="Not enough data">Needs two of HRV, sleep score, resting HR or Body Battery.</EmptyState></Card>
@@ -93,7 +95,7 @@ function ReadinessExplainer({ readiness, weights }) {
   const tone = READINESS_TONE[readiness.label]
   return (
     <Card>
-      <CardHeader kicker={`Readiness · ${formatDate(readiness.date)}`} title="How it's built" actions={<Pill tone={tone.tone} dot={tone.color}>{readiness.label}</Pill>} />
+      <CardHeader kicker={`Readiness · ${formatDate(readiness.date)}`} title="How it's built" actions={<><MethodChip method={readiness.methodology} /><Pill tone={tone.tone} dot={tone.color}>{readiness.label}</Pill></>} />
       <div className={styles.explainer}>
         <Ring value={readiness.score / 100} size={104} stroke={10} color={tone.color} label={`Readiness ${readiness.score}`}>
           <span className={styles.ringNumber}>{readiness.score}</span>
@@ -112,7 +114,7 @@ function ReadinessExplainer({ readiness, weights }) {
         </ul>
       </div>
       <p className={page.note} style={{ marginTop: 10 }}>
-        Signal's own estimate (default weights HRV {weights.hrv * 100}%, sleep {weights.sleep * 100}%, resting HR {weights.resting_hr * 100}%, Body Battery {weights.body_battery * 100}%), not Garmin Training Readiness.
+        Signal's own estimate, not Garmin Training Readiness. Default weights: {Object.entries(weights).map(([k, w]) => `${WEIGHT_LABELS[k] ?? k} ${Math.round(w * 100)}%`).join(', ')}; missing parts are left out and the rest re-weighted.
       </p>
     </Card>
   )
@@ -172,10 +174,10 @@ function RhrCard({ rows }) {
         <Pill>{latest.value > latest.baseline ? '+' : ''}{formatNumber(latest.value - latest.baseline)} vs baseline</Pill>
       )} />
       {rows.length > 1 ? (
-        <LineChart height={200} dates={rows.map(r => r.date)} ariaLabel="Resting heart rate with 30-day baseline"
+        <LineChart height={200} dates={rows.map(r => r.date)} ariaLabel="Resting heart rate with 60-day baseline"
           series={[
             { key: 'v', label: 'Resting HR', color: 'var(--series-8)', values: rows.map(r => r.value) },
-            { key: 'b', label: '30-day baseline', color: 'var(--muted)', values: rows.map(r => r.baseline), dashed: true },
+            { key: 'b', label: '60-day baseline', color: 'var(--muted)', values: rows.map(r => r.baseline), dashed: true },
           ]} />
       ) : <EmptyState icon={Wind} title="No resting HR data" />}
     </Card>

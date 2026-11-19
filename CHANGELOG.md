@@ -2,6 +2,23 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-11-19
+
+### Added
+- `docs/methodology/`: one page per derived metric covering the formula, inputs, sources, assumptions, limitations and the tests that pin it, plus `references.bib`.
+- A `methodology` block on every derived metric in the API (id, version, evidence grade, summary, references), shown in a new **Method** chip on the Today, Recovery, Training and Expedition cards.
+- Golden tests that reproduce published worked examples: Riegel, the Daniels VDOT tables, Edwards and Banister TRIMP, the Williams EWMA, and the Banister steady state.
+- Banister fitness, fatigue and form on the load card.
+- VO₂max cross-check for the 10K forecast using the Daniels–Gilbert equations.
+
+### Changed
+- **Readiness v2.** HRV is now the 7-day ln(rMSSD) mean against your prior 60-day mean ± ½ SD (Plews 2013, Buchheit 2014). Resting HR now uses your own SD, not a fixed 7 bpm ramp. Sleep duration against sleep need is a new component. On the author's data, scores moved by −13 to +20 points, mostly because sleep duration below Garmin's sleep need now counts.
+- **Training load fallback.** Edwards or Banister TRIMP, using your real resting HR and observed max HR, replaces the duration × (HR − 60) proxy.
+- **ACWR** now uses exponentially weighted averages (Williams 2017) instead of rolling sums.
+- **10K forecast.** A personal Riegel exponent is fitted once results exist at two or more distances. With 3 or more results, the range is a leave-one-out backtest.
+- **Week-over-week changes** are reported only when they exceed ½ SD of your own history.
+- Earth's circumference is now WGS 84 (40,075,017 m) and Everest is 8,848.86 m (2020 survey).
+
 ## [0.2.2] - 2026-11-18
 
 ### Fixed

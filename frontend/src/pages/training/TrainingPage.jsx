@@ -9,7 +9,7 @@ import { Legend } from '../../components/charts/Tooltip.jsx'
 import { ACWR_TONE, ZONES } from '../../components/readiness.js'
 import { SportIcon } from '../../components/sport/SportIcon.jsx'
 import { orderSports, sportMeta } from '../../components/sport/sportMeta.js'
-import { Card, CardHeader, EmptyState, ErrorState, InfoTip, Pill, Segmented, Skeleton } from '../../components/ui/index.jsx'
+import { Card, CardHeader, EmptyState, ErrorState, InfoTip, MethodChip, Pill, Segmented, Skeleton } from '../../components/ui/index.jsx'
 import { formatDate, formatDuration, formatNumber, formatPace, formatTime, humanizeLabel } from '../../lib/format.js'
 import page from '../page.module.css'
 import { ActivityLog } from './ActivityLog.jsx'
@@ -145,7 +145,10 @@ function LoadCard({ load }) {
   return (
     <Card>
       <CardHeader kicker="Load balance" title="Acute vs chronic load" actions={
-        <InfoTip>Acute = last 7 days of load. Chronic = average week over the last 28 days. Their ratio (ACWR) compares this week to what you're used to. The science behind ACWR is debated — treat it as a conversation starter, not a rule.</InfoTip>
+        <>
+          <MethodChip method={load.methodology} />
+          <InfoTip>Acute and chronic are exponentially weighted 7- and 28-day loads, shown as weekly equivalents; their ratio (ACWR) compares this week with what you're used to. Fitness (42-day) and fatigue (7-day) follow Banister's model, and form is yesterday's fitness minus fatigue. ACWR's link to injury is debated, so read it as context, not risk.</InfoTip>
+        </>
       } />
       <div className={styles.acwrRow}>
         <div>
@@ -155,6 +158,11 @@ function LoadCard({ load }) {
         {tone ? <Pill dot={tone.color}>{acwr.label}</Pill> : <Pill>{acwr.label}</Pill>}
         <div className={page.small}>This week <b>{Math.round(acwr.acute)}</b> · usual week <b>{Math.round(acwr.chronic)}</b></div>
       </div>
+      {load.form?.available && (
+        <div className={page.small} style={{ marginBottom: 8 }}>
+          Fitness <b className="num">{Math.round(load.form.fitness)}</b> · fatigue <b className="num">{Math.round(load.form.fatigue)}</b> · form <b className="num">{load.form.form > 0 ? '+' : ''}{Math.round(load.form.form)}</b>
+        </div>
+      )}
       {dates.length > 1 && (
         <>
           <LineChart dates={dates} ariaLabel="Rolling 7-day load compared with 28-day average weekly load"

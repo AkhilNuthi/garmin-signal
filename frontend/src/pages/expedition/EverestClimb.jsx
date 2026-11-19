@@ -5,7 +5,7 @@ import { formatNumber } from '../../lib/format.js'
 import page from '../page.module.css'
 import styles from './expedition.module.css'
 
-const EVEREST_M = 8849
+const EVEREST_M = 8848.86 // 2020 China–Nepal survey
 
 /** Mountain silhouette that fills with the metres climbed toward the current Everest. */
 export function EverestClimb({ everest }) {

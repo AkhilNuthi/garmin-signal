@@ -82,19 +82,33 @@ Every write endpoint returns **403** in demo mode.
 - lifetime `totals` (steps, distance, stride and its source) and `earth` progress, where 50M steps = 100%
 - the five step `milestones` (1M, 5M, 10M, 25M, 50M) with `reached_on` dates and ETAs
 - distance `landmarks` and `next_landmark`
-- `everest`: floors × 3 m
+- `everest`: floors × 3 m against 8,848.86 m
 - `fun_facts`, `best_day` and a downsampled cumulative `series`
 
 ## Derived metrics
 
-These are Signal's own heuristics, and the UI explains each one:
+Every derived number carries a `methodology` object (`readiness.methodology`, `load.methodology`, `forecast.methodology`, `intensity_week.methodology`, `observations_methodology`, journey `methodology`, and `load_method.methodology` for training load):
 
-- **Signal readiness (0–100).** Weights are HRV 35%, sleep score 30%, resting HR 20% and Body Battery peak 15%, renormalised over whichever components are available; at least two are required.
-  - HRV is compared with Garmin's balanced band, or your 30-day median when the band is missing.
-  - Resting HR is compared with your 30-day median, excluding the day itself.
-  - This is **not** Garmin Training Readiness, which the Personal API does not expose. It is not medical advice.
-- **Training load.** Garmin's `activityTrainingLoad` where present. Otherwise a duration × (avg HR − 60) proxy, calibrated onto Garmin's scale using your own activities that have both values.
-- **ACWR.** The 7-day load sum ÷ (28-day load sum ÷ 4). It needs 28 days of history. The research behind it is debated, and the UI says so.
+```json
+{"id": "readiness", "version": "2.0", "grade": "H", "grade_label": "Signal heuristic",
+ "summary": "…", "refs": ["Plews et al. 2013, Sports Med 43:773", "…"], "doc": "docs/methodology/readiness.md"}
+```
+
+Grades:
+
+| Grade | Meaning |
+|---|---|
+| A | Published method, used as published |
+| B | Published method, adapted, or a Garmin value passed through |
+| H | Signal heuristic |
+
+Each metric's full write-up and sources are in [docs/methodology](docs/methodology/README.md). In brief:
+
+- **Signal readiness (0–100, grade H).** HRV is the 7-day ln(rMSSD) mean against your prior 60-day mean ± ½ SD. Resting HR is compared with the 60-day mean + ½ SD. Sleep uses Garmin's sleep score, plus sleep duration against Garmin's sleep need (or 7 h). Body Battery peak is Garmin's. The weights are 35/20/10/20/15, renormalised over the available components, and at least two are required. Components include `z` and `status` (`low`, `normal` or `high`). This is **not** Garmin Training Readiness and not medical advice.
+- **Training load (grade B).** Garmin's `activityTrainingLoad` where present. Otherwise Edwards TRIMP from HR-zone time, or Banister TRIMP using your median resting HR and observed max HR, calibrated per estimator onto Garmin's scale. `load_method` exposes `rest_hr`, `max_hr` and `calibration`.
+- **Load balance (grade B).** EWMA acute (7-day) and chronic (28-day) load as weekly equivalents, and their ratio, which needs 28 days. `load.form` gives Banister fitness (τ 42 d), fatigue (τ 7 d) and form. The ratio bands describe load relative to habit, not injury risk.
+- **10K forecast (grade B).** Riegel scaling with b = 1.06, or a personal exponent fitted on results at two or more distances (`exponent`, `exponent_source`). The range is a leave-one-out backtest when there are 3 or more results (`band_source`). `vo2max_check` gives the Daniels–Gilbert time for Garmin's VO₂max.
+- **Observations (grade B).** A change counts as meaningful only above ½ SD of your own history (`threshold`, `personal_threshold`).
 
 ## References
 
