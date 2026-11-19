@@ -29,7 +29,7 @@ A local-first multisport analytics dashboard for Garmin Connect. The project com
 No Garmin data connection or cloud deployment has been configured yet. The new Google Cloud project has no billing account attached.
 ## Application
 
-Garmin Signal v0.3 is a private athlete's journal and dashboard for a Garmin watch (built around a Forerunner 265).
+Garmin Signal v0.4 is a private athlete's journal and dashboard for a Garmin watch (built around a Forerunner 265).
 
 | Page | What it shows |
 | --- | --- |
@@ -37,7 +37,7 @@ Garmin Signal v0.3 is a private athlete's journal and dashboard for a Garmin wat
 | **Journal** | A paper-notebook month calendar with sport icons, step-goal bars, PR trophies and mood marks. Overlays show training, steps, sleep or mood. Each day opens a page with activities, a wellness snapshot and a journal entry (mood, energy, tags, notes). Below sits a year heatmap. |
 | **Training** | Weekly volume by sport, acute vs chronic load (ACWR), HR-zone distribution, sport mix, training-effect focus, VO₂ max, personal records, the 10K reality check and a searchable activity log with RPE notes. |
 | **Recovery** | How readiness is built, plus nightly HRV within Garmin's baseline band, sleep stages per night, resting HR vs its baseline, Body Battery ranges and stress. |
-| **Expedition** | Lifetime steps as a walk around the Earth (50M steps). Milestone badges at 1M (First million), 5M (City explorer), 10M (Continental traveller), 25M (Halfway legend) and 50M (Around the world), with ETAs. Also shows distance landmarks, Everest via stairs and a trophy cabinet of computed badges. |
+| **Expedition** | Lifetime steps as a walk around the Earth on an interactive globe (drag to spin) that draws your real route from home. Set a home city and your city, state and country perimeters become milestones, and "As far as…" names real cities you could have walked to. Without a home city, the walk is measured in steps (50M). Milestone badges at 1M (First million), 5M (City explorer), 10M (Continental traveller), 25M (Halfway legend) and 50M (Around the world), with ETAs. Also shows distance landmarks, Everest via stairs and a trophy cabinet of computed badges. |
 | **Settings** | Garmin connection, per-stream sync status, full resync, the watch start date (which triggers the step backfill), stride override, theme and privacy details. |
 
 Light, dark and system themes are available. The Journal, Recovery and Expedition pages each have their own themed look.
