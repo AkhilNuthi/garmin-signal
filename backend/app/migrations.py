@@ -90,12 +90,21 @@ def _m3_tables(db: sqlite3.Connection) -> None:
         db.execute(statement)
 
 
+def _m4_home(db: sqlite3.Connection) -> None:
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS home_location (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            summary_json TEXT NOT NULL, outlines_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+
+
 Migration = tuple[int, str, Callable[[sqlite3.Connection], None]]
 
 MIGRATIONS: list[Migration] = [
     (1, "baseline schema", _m1_baseline),
     (2, "extended activity and wellness columns", _m2_columns),
     (3, "daily steps, journal entries and sync state", _m3_tables),
+    (4, "home location for the expedition", _m4_home),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

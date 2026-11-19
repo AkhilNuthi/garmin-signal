@@ -21,6 +21,7 @@ class DataSource(Protocol):
     def notes(self) -> dict[str, dict[str, Any]]: ...
     def results(self) -> list[dict[str, Any]]: ...
     def preferences(self) -> dict[str, Any]: ...
+    def home(self, outlines: bool = False) -> dict[str, Any] | None: ...
 
 
 class LiveSource:
@@ -54,6 +55,10 @@ class LiveSource:
         with connection() as db:
             return repository.get_preferences(db)
 
+    def home(self, outlines: bool = False) -> dict[str, Any] | None:
+        with connection() as db:
+            return repository.get_home(db, outlines=outlines)
+
 
 def _between(rows: list[dict[str, Any]], key: str, start: str | None, end: str | None) -> list[dict[str, Any]]:
     return [r for r in rows if (start is None or r[key] >= start) and (end is None or r[key] <= end)]
@@ -85,6 +90,9 @@ class DemoSource:
 
     def preferences(self) -> dict[str, Any]:
         return dict(self._data.preferences)
+
+    def home(self, outlines: bool = False) -> dict[str, Any] | None:
+        return None  # the synthetic athlete has no home; the Expedition falls back to generic landmarks
 
 
 def get_source(mode: str, today: date) -> DataSource:
