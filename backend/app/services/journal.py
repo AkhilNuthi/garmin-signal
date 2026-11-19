@@ -9,7 +9,7 @@ from typing import Any
 from .achievements import DEFAULT_STEP_GOAL, goal_met
 from .common import days_between, index_by, iso, mean, round_or_none
 from .recovery import readiness_by_day
-from .training import activity_load, activity_summary, proxy_factor
+from .training import activity_load, activity_summary, load_model
 
 HEATMAP_METRICS = ("minutes", "load", "steps")
 
@@ -30,7 +30,7 @@ def month_view(month: str, activities: list[dict[str, Any]], daily: list[dict[st
                entries: list[dict[str, Any]], *, today: date) -> dict[str, Any]:
     first, last = month_bounds(month)
     end = min(last, today)
-    factor = proxy_factor(activities)
+    model = load_model(activities, daily)
     by_day = _group_activities(a for a in activities if iso(first) <= a["start_date"] <= iso(last))
     metrics = index_by(daily, "metric_date")
     steps = index_by(step_days, "step_date")
@@ -52,7 +52,7 @@ def month_view(month: str, activities: list[dict[str, Any]], daily: list[dict[st
                                 "distance_meters": a.get("distance_meters"), "te_label": a.get("te_label"),
                                 "is_pr": bool(a.get("is_pr"))} for a in acts],
                 "training_seconds": round(sum(a.get("duration_seconds") or 0 for a in acts)),
-                "load": round(sum(activity_load(a, factor)[0] for a in acts), 1),
+                "load": round(sum(activity_load(a, model)[0] for a in acts), 1),
                 "steps": step["steps"] if step else None,
                 "step_goal": (step.get("step_goal") or DEFAULT_STEP_GOAL) if step else None,
                 "step_goal_met": goal_met(step) if step else False,
@@ -86,7 +86,7 @@ def month_view(month: str, activities: list[dict[str, Any]], daily: list[dict[st
 
 def day_view(day: str, activities: list[dict[str, Any]], daily: list[dict[str, Any]], step_days: list[dict[str, Any]],
              entries: list[dict[str, Any]], notes: dict[str, Any], *, today: date) -> dict[str, Any]:
-    factor = proxy_factor(activities)
+    model = load_model(activities, daily)
     metric = index_by(daily, "metric_date").get(day, {})
     step = index_by(step_days, "step_date").get(day)
     entry = index_by(entries, "date").get(day)
@@ -97,7 +97,7 @@ def day_view(day: str, activities: list[dict[str, Any]], daily: list[dict[str, A
         "is_today": day == iso(today),
         "prev_date": iso(current - timedelta(days=1)),
         "next_date": iso(current + timedelta(days=1)) if current < today else None,
-        "activities": [activity_summary(a, factor, notes) for a in _group_activities(a for a in activities if a["start_date"] == day).get(day, [])],
+        "activities": [activity_summary(a, model, notes) for a in _group_activities(a for a in activities if a["start_date"] == day).get(day, [])],
         "readiness": scores.get(day),
         "wellness": {
             "sleep": {"score": metric.get("sleep_score"), "seconds": metric.get("sleep_seconds"), "qualifier": metric.get("sleep_qualifier"),
@@ -124,8 +124,8 @@ def heatmap(activities: list[dict[str, Any]], step_days: list[dict[str, Any]], *
             if d.get("steps"):
                 values[d["step_date"]] = d["steps"]
     else:
-        factor = proxy_factor(activities)
+        model = load_model(activities)
         for a in activities:
-            values[a["start_date"]] += (a.get("duration_seconds") or 0) / 60 if metric == "minutes" else activity_load(a, factor)[0]
+            values[a["start_date"]] += (a.get("duration_seconds") or 0) / 60 if metric == "minutes" else activity_load(a, model)[0]
     series = [{"date": iso(d), "value": round(values.get(iso(d), 0), 1)} for d in days_between(start, today)]
     return {"metric": metric, "start": iso(start), "end": iso(today), "max": max((p["value"] for p in series), default=0), "days": series}

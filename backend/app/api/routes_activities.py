@@ -7,7 +7,8 @@ from fastapi import APIRouter, HTTPException, Query, Response
 
 from .. import clock, repository
 from ..database import connection
-from ..services.training import activity_summary, proxy_factor
+from ..services.recovery import BASELINE_DAYS
+from ..services.training import activity_summary, load_model
 from .deps import LiveOnly, Source
 from .schemas import NoteRequest, ResultRequest
 
@@ -31,11 +32,12 @@ def activities(
     if q and (needle := q.strip().lower()):
         selected = [a for a in selected if needle in f"{a['name']} {a['sport']} {a.get('location_name') or ''}".lower()]
     selected.sort(key=lambda a: (a["start_date"], a.get("start_time_local") or ""), reverse=True)
-    factor, notes = proxy_factor(everything), source.notes()
+    since = (clock.today() - timedelta(days=BASELINE_DAYS)).isoformat()
+    model, notes = load_model(everything, source.daily(since)), source.notes()
     return {
         "total": len(selected),
         "sports": sorted({a["sport"] for a in everything}),
-        "items": [activity_summary(a, factor, notes) for a in selected[offset: offset + limit]],
+        "items": [activity_summary(a, model, notes) for a in selected[offset: offset + limit]],
     }
 
 

@@ -1,19 +1,38 @@
-"""Training analytics: volume, load, acute:chronic ratio, zones and records."""
+"""Training analytics: volume, load, load balance, zones and records.
+
+Load: Garmin's EPOC-based training load when present. Otherwise a TRIMP estimate,
+Edwards (1993) from time in heart-rate zones, or Banister (1991) from average HR
+with the athlete's own resting and maximum HR, scaled onto Garmin's scale using
+activities that carry both. Load balance: EWMA acute:chronic ratio (Williams et al.
+2017) and Banister fitness/fatigue/form. See docs/methodology/training-load.md and
+load-balance.md.
+"""
 from __future__ import annotations
 
+import math
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
 from .common import days_between, iso, parse, week_start
 from .forecast import run_forecast
+from .methods import method
 
 ZONES = 5
-DEFAULT_PROXY_FACTOR = 2.5
 MIN_CALIBRATION_ACTIVITIES = 5
-ACWR_MIN_HISTORY_DAYS = 28
+MIN_MAX_HR_ACTIVITIES = 5
+REST_HR_DAYS = 60
+# Banister TRIMP weighting, male coefficients (Banister 1991). The female form uses 0.86 and 1.67.
+BANISTER_A, BANISTER_B = 0.64, 1.92
 
+ACUTE_DAYS, CHRONIC_DAYS = 7, 28
+ACWR_MIN_HISTORY_DAYS = 28
+FITNESS_TAU, FATIGUE_TAU = 42, 7
+
+# Gabbett (2016) bands. Their link to injury risk is contested (Impellizzeri et al. 2020),
+# so the labels describe load relative to habit and say nothing about risk.
 ACWR_BANDS = (
     (0.8, "low", "Below your usual"),
     (1.3, "optimal", "In your usual range"),
@@ -22,25 +41,64 @@ ACWR_BANDS = (
 )
 
 
-def hr_proxy(activity: dict[str, Any]) -> float | None:
-    """Transparent duration × HR-above-rest proxy for activities without Garmin load."""
-    if not activity.get("average_hr") or not activity.get("duration_seconds"):
+@dataclass(frozen=True)
+class LoadModel:
+    """Personal parameters for estimating load when Garmin doesn't supply it."""
+    rest_hr: float | None = None
+    max_hr: float | None = None
+    factors: dict[str, float] = field(default_factory=dict)  # TRIMP → Garmin scale, per estimator
+
+    def factor(self, estimator: str) -> float:
+        return self.factors.get(estimator, 1.0)
+
+
+def edwards_trimp(activity: dict[str, Any]) -> float | None:
+    """Σ minutes in zone i × i for zones 1–5 (Edwards 1993). Garmin's default zones are Edwards' %HRmax bands."""
+    zones = zones_of(activity)
+    if not any(zones):
         return None
-    return activity["duration_seconds"] / 60 * max(activity["average_hr"] - 60, 0) / 100
+    return sum((n + 1) * seconds / 60 for n, seconds in enumerate(zones))
 
 
-def proxy_factor(activities: list[dict[str, Any]]) -> float:
-    """Scale the proxy onto Garmin's load scale using activities that have both."""
-    ratios = [a["training_load"] / p for a in activities
-              if a.get("training_load") and (p := hr_proxy(a))]
-    return median(ratios) if len(ratios) >= MIN_CALIBRATION_ACTIVITIES else DEFAULT_PROXY_FACTOR
+def banister_trimp(activity: dict[str, Any], rest_hr: float | None, max_hr: float | None) -> float | None:
+    """duration_min × ΔHR × 0.64·e^(1.92·ΔHR), ΔHR = heart-rate reserve fraction (Banister 1991)."""
+    avg, seconds = activity.get("average_hr"), activity.get("duration_seconds")
+    if not (avg and seconds and rest_hr and max_hr) or max_hr <= rest_hr:
+        return None
+    reserve = max(0.0, min(1.0, (avg - rest_hr) / (max_hr - rest_hr)))
+    return seconds / 60 * reserve * BANISTER_A * math.exp(BANISTER_B * reserve)
 
 
-def activity_load(activity: dict[str, Any], factor: float) -> tuple[float, str]:
+def trimp(activity: dict[str, Any], rest_hr: float | None, max_hr: float | None) -> tuple[float, str] | None:
+    if (value := edwards_trimp(activity)) is not None:
+        return value, "edwards"
+    if (value := banister_trimp(activity, rest_hr, max_hr)) is not None:
+        return value, "banister"
+    return None
+
+
+def load_model(activities: list[dict[str, Any]], daily: list[dict[str, Any]] | None = None) -> LoadModel:
+    """Resting HR (recent median), observed max HR and per-estimator calibration onto Garmin's load scale."""
+    rests = [r["resting_hr"] for r in sorted(daily or [], key=lambda r: r["metric_date"]) if r.get("resting_hr")]
+    rest_hr = median(rests[-REST_HR_DAYS:]) if rests else None
+    peaks = [a["max_hr"] for a in activities if a.get("max_hr")]
+    max_hr = float(max(peaks)) if len(peaks) >= MIN_MAX_HR_ACTIVITIES else None
+    ratios: dict[str, list[float]] = defaultdict(list)
+    for a in activities:
+        if a.get("training_load") and (estimate := trimp(a, rest_hr, max_hr)) and estimate[0] > 0:
+            ratios[estimate[1]].append(a["training_load"] / estimate[0])
+    factors = {k: median(v) for k, v in ratios.items() if len(v) >= MIN_CALIBRATION_ACTIVITIES}
+    return LoadModel(rest_hr=rest_hr, max_hr=max_hr, factors=factors)
+
+
+def activity_load(activity: dict[str, Any], model: LoadModel) -> tuple[float, str]:
     if activity.get("training_load") is not None:
         return float(activity["training_load"]), "garmin"
-    proxy = hr_proxy(activity)
-    return (proxy * factor, "estimated") if proxy is not None else (0.0, "none")
+    estimate = trimp(activity, model.rest_hr, model.max_hr)
+    if estimate is None:
+        return 0.0, "none"
+    value, estimator = estimate
+    return value * model.factor(estimator), "estimated"
 
 
 def zones_of(activity: dict[str, Any]) -> list[float]:
@@ -54,39 +112,59 @@ def acwr_band(ratio: float) -> tuple[str, str]:
     return ACWR_BANDS[-1][1], ACWR_BANDS[-1][2]
 
 
-def load_series(activities: list[dict[str, Any]], start: date, end: date, factor: float) -> dict[str, Any]:
-    """Daily load with rolling 7-day acute and 28-day chronic (weekly-equivalent) values."""
+def ewma(previous: float, value: float, span: int) -> float:
+    """Williams et al. (2017): EWMA_t = λ·load_t + (1 − λ)·EWMA_(t−1), λ = 2 / (N + 1)."""
+    lam = 2 / (span + 1)
+    return lam * value + (1 - lam) * previous
+
+
+def decay(previous: float, value: float, tau: int) -> float:
+    """Banister impulse-response component with time constant τ days (k = 1)."""
+    k = math.exp(-1 / tau)
+    return previous * k + value * (1 - k)
+
+
+def load_series(activities: list[dict[str, Any]], start: date, end: date, model: LoadModel) -> dict[str, Any]:
+    """Daily load, EWMA acute/chronic (as weekly equivalents), ACWR and Banister fitness/fatigue/form."""
     per_day: dict[str, float] = defaultdict(float)
     for a in activities:
-        per_day[a["start_date"]] += activity_load(a, factor)[0]
-    history_start = start - timedelta(days=27)
-    window = list(days_between(history_start, end))
-    values = [per_day.get(iso(d), 0.0) for d in window]
-    daily, acute_series, chronic_series = [], [], []
-    for i, day in enumerate(window):
+        per_day[a["start_date"]] += activity_load(a, model)[0]
+    first_activity = min((a["start_date"] for a in activities), default=None)
+    history_start = min(parse(first_activity), start) if first_activity else start
+    acute = chronic = fitness = fatigue = 0.0
+    form_now = 0.0
+    daily, acute_series, chronic_series, fitness_series, fatigue_series = [], [], [], [], []
+    for day in days_between(history_start, end):
+        load = per_day.get(iso(day), 0.0)
+        form_now = fitness - fatigue  # form uses yesterday's values, as in the Performance Manager convention
+        acute, chronic = ewma(acute, load, ACUTE_DAYS), ewma(chronic, load, CHRONIC_DAYS)
+        fitness, fatigue = decay(fitness, load, FITNESS_TAU), decay(fatigue, load, FATIGUE_TAU)
         if day < start:
             continue
-        acute = sum(values[max(0, i - 6): i + 1])
-        chronic = sum(values[max(0, i - 27): i + 1]) / 4
-        daily.append({"date": iso(day), "load": round(values[i], 1)})
-        acute_series.append({"date": iso(day), "value": round(acute, 1)})
-        chronic_series.append({"date": iso(day), "value": round(chronic, 1)})
-    first_activity = min((a["start_date"] for a in activities), default=None)
+        daily.append({"date": iso(day), "load": round(load, 1)})
+        acute_series.append({"date": iso(day), "value": round(acute * ACUTE_DAYS, 1)})
+        chronic_series.append({"date": iso(day), "value": round(chronic * ACUTE_DAYS, 1)})
+        fitness_series.append({"date": iso(day), "value": round(fitness, 1)})
+        fatigue_series.append({"date": iso(day), "value": round(fatigue, 1)})
     history_days = (end - parse(first_activity)).days + 1 if first_activity else 0
     acute_now = acute_series[-1]["value"] if acute_series else 0
     chronic_now = chronic_series[-1]["value"] if chronic_series else 0
     available = history_days >= ACWR_MIN_HISTORY_DAYS and chronic_now > 0
-    ratio = round(acute_now / chronic_now, 2) if available else None
+    ratio = round(acute * ACUTE_DAYS / (chronic * ACUTE_DAYS), 2) if available else None
     band, label = acwr_band(ratio) if ratio is not None else (None, f"Needs {ACWR_MIN_HISTORY_DAYS} days of history")
     return {
         "daily": daily, "acute": acute_series, "chronic": chronic_series,
+        "fitness": fitness_series, "fatigue": fatigue_series,
         "acwr": {"ratio": ratio, "band": band, "label": label, "available": available,
                  "acute": acute_now, "chronic": chronic_now},
+        "form": {"fitness": round(fitness, 1), "fatigue": round(fatigue, 1), "form": round(form_now, 1),
+                 "available": history_days >= FITNESS_TAU},
+        "methodology": method("load_balance"),
     }
 
 
-def activity_summary(a: dict[str, Any], factor: float, notes: dict[str, Any] | None = None) -> dict[str, Any]:
-    load, source = activity_load(a, factor)
+def activity_summary(a: dict[str, Any], model: LoadModel, notes: dict[str, Any] | None = None) -> dict[str, Any]:
+    load, source = activity_load(a, model)
     return {
         "activity_id": a["activity_id"], "date": a["start_date"], "start_time": a.get("start_time_local"),
         "sport": a["sport"], "name": a["name"], "duration_seconds": a.get("duration_seconds"),
@@ -135,7 +213,7 @@ def personal_records(activities: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def training_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]], results: list[dict[str, Any]],
                   preferences: dict[str, Any], *, days: int, sport: str | None, today: date) -> dict[str, Any]:
     start = today - timedelta(days=days - 1)
-    factor = proxy_factor(activities)
+    model = load_model(activities, daily)
     scoped = [a for a in activities if not sport or a["sport"].lower() == sport.lower()]
     window = [a for a in scoped if start.isoformat() <= a["start_date"] <= today.isoformat()]
 
@@ -149,7 +227,7 @@ def training_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]],
     for a in window:
         hours = (a.get("duration_seconds") or 0) / 3600
         km = (a.get("distance_meters") or 0) / 1000
-        load = activity_load(a, factor)[0]
+        load = activity_load(a, model)[0]
         week = weekly[iso(week_start(parse(a["start_date"])))]
         week["hours"] += hours
         week["km"] += km
@@ -188,7 +266,7 @@ def training_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]],
             "active_days": len({a["start_date"] for a in window}),
         },
         "weekly": weekly_rows,
-        "load": load_series(scoped, start, today, factor),
+        "load": load_series(scoped, start, today, model),
         "zones": {"total_s": [round(z) for z in zone_total],
                   "by_sport": {s: [round(z) for z in v] for s, v in zone_by_sport.items()}},
         "sports": [{"sport": k, **rounded(v)} for k, v in sorted(sports.items(), key=lambda x: -x[1]["hours"])],
@@ -198,10 +276,13 @@ def training_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]],
                    if m.get("vo2max") and m["metric_date"] >= (today - timedelta(days=max(days, 180))).isoformat()],
         "records": personal_records(scoped),
         "pr_count": sum(1 for a in window if a.get("is_pr")),
-        "forecast": run_forecast(activities, results, preferences.get("garmin_10k_minutes"), today),
+        "forecast": run_forecast(activities, results, preferences.get("garmin_10k_minutes"), today,
+                                 vo2max=next((m["vo2max"] for m in sorted(daily, key=lambda m: m["metric_date"], reverse=True) if m.get("vo2max")), None)),
         "load_method": {
             "garmin_share": round(sum(1 for a in window if a.get("training_load") is not None) / len(window), 2) if window else None,
-            "proxy_factor": round(factor, 2),
+            "rest_hr": model.rest_hr, "max_hr": model.max_hr,
+            "calibration": {k: round(v, 2) for k, v in model.factors.items()},
+            "methodology": method("training_load"),
         },
     }
 

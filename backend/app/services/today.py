@@ -7,9 +7,10 @@ from typing import Any
 from .achievements import DEFAULT_STEP_GOAL, achievements_view, goal_met
 from .common import days_between, index_by, iso, week_start
 from .journey import journey_view
+from .methods import method
 from .observations import observed_patterns
 from .recovery import latest_row, readiness
-from .training import activity_summary, proxy_factor
+from .training import activity_summary, load_model
 
 DEFAULT_INTENSITY_GOAL = 150
 
@@ -44,7 +45,7 @@ def today_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]], st
             "has_entry": key in entry_dates,
         })
 
-    factor = proxy_factor(activities)
+    model = load_model(activities, ordered_daily)
     latest_activity = max(activities, key=lambda a: (a["start_date"], a.get("start_time_local") or ""), default=None)
     achievements = achievements_view(activities, step_days, ordered_daily, entries, today=today)
     earned = sorted((b for b in achievements["badges"] if b["earned"]), key=lambda b: b["earned_on"], reverse=True)
@@ -72,11 +73,13 @@ def today_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]], st
             "goal": latest_steps.get("step_goal") or DEFAULT_STEP_GOAL, "distance_m": latest_steps.get("distance_m"),
         } if latest_steps else None,
         "intensity_week": {"moderate": round(moderate), "vigorous": round(vigorous),
-                           "weighted": round(moderate + 2 * vigorous), "goal": round(goal)},
+                           "weighted": round(moderate + 2 * vigorous), "goal": round(goal),
+                           "methodology": method("intensity_minutes")},
         "streaks": achievements["streaks"],
         "week": week,
-        "latest_activity": activity_summary(latest_activity, factor, notes) if latest_activity else None,
+        "latest_activity": activity_summary(latest_activity, model, notes) if latest_activity else None,
         "observations": observed_patterns(activities, ordered_daily, today),
+        "observations_methodology": method("observations"),
         "journey": {
             "configured": journey["configured"], "steps": journey["totals"]["steps"], "distance_m": journey["totals"]["distance_m"],
             "earth_progress": journey["earth"]["progress"], "next_milestone": journey["next_milestone"],

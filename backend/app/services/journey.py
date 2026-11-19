@@ -10,12 +10,15 @@ from datetime import date, timedelta
 from typing import Any
 
 from .common import downsample, mean, median_or_none, parse
+from .methods import method
 
-EARTH_CIRCUMFERENCE_M = 40_075_000
+EARTH_CIRCUMFERENCE_M = 40_075_017  # WGS 84 equatorial circumference, 2πa with a = 6,378,137 m
 EARTH_STEPS = 50_000_000
-EVEREST_M = 8_849
-FLOOR_HEIGHT_M = 3.0
-DEFAULT_STRIDE_M = 0.75
+EVEREST_M = 8_848.86  # 2020 joint China–Nepal survey
+FLOOR_HEIGHT_M = 3.0  # Garmin counts one floor per ~3 m (10 ft) of barometric climb
+DEFAULT_STRIDE_M = 0.75  # walking step length used only until 7 days of measured stride exist
+# Steps/day at which all-cause mortality benefit levels off (Paluch et al. 2022 meta-analysis).
+PALUCH_PLATEAU = {"under_60": (8_000, 10_000), "60_plus": (6_000, 8_000)}
 MIN_STRIDE_SAMPLES = 7
 PACE_WINDOW_DAYS = 30
 SERIES_POINTS = 120
@@ -128,6 +131,7 @@ def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], p
         "best_day": best_day,
         "fun_facts": _fun_facts(total_steps, total_m, climbed_m, rows),
         "series": downsample(series, SERIES_POINTS),
+        "methodology": method("expedition"),
     }
 
 
@@ -142,4 +146,9 @@ def _fun_facts(steps: int, meters: float, climbed_m: float, rows: list[dict[str,
     goal_days = sum(1 for d in rows if d.get("step_goal") and d["steps"] >= d["step_goal"])
     if goal_days:
         facts.append({"label": "Days you hit your step goal", "value": f"{goal_days:,}"})
+    low = PALUCH_PLATEAU["under_60"][0]
+    in_band = sum(1 for d in rows if d["steps"] >= low)
+    if rows:
+        facts.append({"label": f"Days at {low:,}+ steps (Paluch 2022 benefit plateau)",
+                      "value": f"{in_band / len(rows):.0%}"})
     return facts
