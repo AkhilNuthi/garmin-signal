@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import {
-  Award, Building2, CalendarCheck, Flag, Flame, Footprints, Globe, Lock, Map, Medal, MoonStar, Mountain, NotebookPen,
+  Award, Building2, CalendarCheck, Flag, Flame, Footprints, Globe, House, Lock, Map, Medal, MoonStar, Mountain, NotebookPen,
   Repeat, Rocket, Shapes, Sunrise, Trophy,
 } from 'lucide-react'
 import { useAchievements, useHome, useJourney } from '../../api/hooks.js'
@@ -11,6 +11,7 @@ import { formatCompact, formatDate, formatKm, formatNumber } from '../../lib/for
 import page from '../page.module.css'
 import { EverestClimb } from './EverestClimb.jsx'
 import { Globe3D } from './Globe3D.jsx'
+import { stationFill } from './globeMath.js'
 import styles from './expedition.module.css'
 
 export const BADGE_ICONS = {
@@ -38,13 +39,8 @@ export default function ExpeditionPage() {
   )
 }
 
-const GEO_ICONS = { city: Building2, state: Map, country: Flag, earth: Globe }
-const TRACK_FLOOR_M = 10_000
+const GEO_ICONS = { home: House, city: Building2, state: Map, country: Flag, earth: Globe }
 
-/** Log-scale position (0–100) so a 150 km city ring and a 40,000 km Earth both fit on one track. */
-function logPosition(meters, max) {
-  return meters <= TRACK_FLOOR_M ? 0 : Math.min(100, (Math.log(meters / TRACK_FLOOR_M) / Math.log(max / TRACK_FLOOR_M)) * 100)
-}
 
 function milestoneStatus(m) {
   if (m.reached_on) return formatDate(m.reached_on, { month: 'short', year: 'numeric' })
@@ -122,21 +118,22 @@ function Hero({ journey }) {
 
 function GeoTrack({ journey }) {
   const { geo_milestones: items, totals, earth, home } = journey
-  const max = items.at(-1).distance_m
+  const stations = [{ id: 'home', name: home.name, start: true, reached_on: journey.start_date }, ...items]
+  const gap = 100 / (stations.length - 1)
   return (
     <>
-      <div className={styles.track} role="img"
+      <div className={`${styles.track} ${styles.stations}`} role="img"
         aria-label={`${formatKm(totals.distance_m, 0)} walked from ${home.name}: ${items.map(m => `${m.name} ${m.reached_on ? 'reached' : 'not yet'}`).join(', ')}`}>
-        <div className={styles.trackBar}><span style={{ width: `${logPosition(totals.distance_m, max)}%` }} /></div>
-        {items.map((m, i) => {
+        <div className={styles.trackBar}><span style={{ width: `${stationFill(totals.distance_m, items.map(m => m.distance_m))}%` }} /></div>
+        {stations.map((m, i) => {
           const Icon = GEO_ICONS[m.id] ?? Flag
-          const placement = i === items.length - 1 ? styles.markerEnd : i === items.length - 2 ? styles.markerStagger : ''
+          const placement = i === 0 ? styles.markerStart : i === stations.length - 1 ? styles.markerEnd : ''
           return (
-            <div key={m.id} className={`${styles.marker} ${placement} ${m.reached_on ? styles.markerLit : ''}`} style={{ left: `${logPosition(m.distance_m, max)}%` }}>
+            <div key={m.id} className={`${styles.marker} ${placement} ${m.reached_on ? styles.markerLit : ''}`} style={{ left: `${i * gap}%` }}>
               <span className={styles.markerIcon}><Icon size={14} /></span>
               <span className={styles.markerLabel}>
-                <b>{m.name}</b>
-                <small>{formatKm(m.distance_m, 0)} · {milestoneStatus(m)}</small>
+                <b>{m.start ? 'Home' : m.name}</b>
+                <small>{m.start ? m.name : `${formatKm(m.distance_m, 0)} · ${milestoneStatus(m)}`}</small>
               </span>
             </div>
           )
@@ -144,7 +141,7 @@ function GeoTrack({ journey }) {
       </div>
       <div className={styles.trackFoot}>
         <span>{(earth.lap_progress * 100).toFixed(2)}% around the world{earth.laps > 0 ? ` · lap ${earth.laps + 1}` : ''}</span>
-        <span>Log scale · from {home.name}</span>
+        <span>Stations evenly spaced, not to scale</span>
       </div>
     </>
   )

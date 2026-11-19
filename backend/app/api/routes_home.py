@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 
 from .. import repository
@@ -19,6 +19,12 @@ router = APIRouter(prefix="/api/home", tags=["expedition"])
 def get_home(source: Source) -> dict[str, Any]:
     """Home location with simplified city, state and country outlines for the globe."""
     return {"home": source.home(outlines=True)}
+
+
+@router.get("/suggest")
+def suggest(q: Annotated[str, Query(max_length=120)] = "", limit: Annotated[int, Query(ge=1, le=20)] = 8) -> dict[str, Any]:
+    """Offline city suggestions (GeoNames: all of India from 15,000 people, other countries from 100,000)."""
+    return {"items": geo.suggest(q, limit)}
 
 
 @router.put("", dependencies=[LiveOnly])

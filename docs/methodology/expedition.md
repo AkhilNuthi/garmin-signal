@@ -1,4 +1,4 @@
-# Expedition distances and facts (v2.1, grade B)
+# Expedition distances and facts (v2.2, grade B)
 
 **Code:** [`journey.py`](../../backend/app/services/journey.py), [`geo.py`](../../backend/app/services/geo.py), [`globeMath.js`](../../frontend/src/pages/expedition/globeMath.js) · **Tests:** `test_domain.py`, `test_geo.py`, `globeMath.test.js`
 
@@ -31,10 +31,18 @@ Expect differences of around 5% from published figures that use another resoluti
 
 ## Landmarks from home
 
-"As far as…" uses real cities from Natural Earth's 1:50m populated places (public domain, filtered to population ≥ 300,000 or capitals):
-- Distances are great-circle ("as the crow flies") from home, so they are exact rather than approximate road distances.
-- One city is chosen per distance band, the bands growing ×1.3, and the most populous city in each band wins. For Bengaluru that gives Mysuru (125 km), Chennai (291 km), Mumbai (841 km), Delhi (1,746 km), Bangkok, Tokyo, Paris and so on.
-- Without a home, the generic landmark list is used.
+"As far as…" uses real cities from Natural Earth's 1:10m populated places (public domain).
+
+- **Distances** are great-circle ("as the crow flies") from home, so they are exact rather than approximate road distances.
+- **Bands.** Distances are grouped into bands that grow ×1.3, and at most one city is shown per band.
+- **Who wins a band.** The city that is most prominent on the map, by Natural Earth's cartographic `scalerank` (0 is the most prominent), then the most populous.
+- **Who is eligible.** Beyond 400 km only well-known cities qualify (scalerank ≤ 3). Within 400 km, regional centres qualify too (≤ 4), so early progress has nearby goals.
+
+For Bengaluru that gives Mysuru, Salem, Coimbatore, Chennai, Madurai, Hyderabad, Colombo, Mumbai, Surat, Kolkata, New Delhi, Bangkok and so on. Without a home, the generic landmark list is used.
+
+## Home-city suggestions
+
+The Settings field suggests places offline from GeoNames `cities15000` (CC BY 4.0): every Indian town of 15,000+ people and every other city of 100,000+, with state and country. The chosen label, for example "Mangaluru, Karnataka, India", is what gets sent to Nominatim, which makes the lookup unambiguous. Both lists are rebuilt with `backend/scripts/build_geodata.py`.
 
 ## Globe
 

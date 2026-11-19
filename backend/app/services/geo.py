@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import math
 import time
+import unicodedata
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import cache
@@ -31,9 +32,13 @@ MEASURE_THRESHOLD = {"city": 0.0005, "state": 0.001, "country": 0.005}
 # Douglas–Peucker tolerance (degrees) for the outlines drawn on the globe.
 DISPLAY_TOLERANCE = {"city": 0.002, "state": 0.01, "country": 0.03}
 PLACES_FILE = Path(__file__).resolve().parents[1] / "geodata" / "places.json"
+CITIES_FILE = Path(__file__).resolve().parents[1] / "geodata" / "cities.json"
 LANDMARK_MIN_M = 40_000
 LANDMARK_STEP = 1.3
 HOME_RADIUS_M = 30_000
+NEARBY_M = 400_000
+NEARBY_MAX_SCALERANK = 4
+LANDMARK_MAX_SCALERANK = 3
 
 
 class GeoLookupError(Exception):
@@ -187,27 +192,34 @@ def summary(home: dict[str, Any] | None) -> dict[str, Any] | None:
 # --- nearby-city landmarks ----------------------------------------------------------------------
 
 @cache
-def places() -> list[tuple[str, str, float, float, int]]:
+def places() -> list[tuple[str, str, float, float, int, int]]:
+    """(name, country, lat, lon, population, scalerank) from Natural Earth; scalerank 0 is the most prominent."""
     payload = json.loads(PLACES_FILE.read_text(encoding="utf-8"))
-    return [tuple(row) for row in payload["places"]]
+    return [tuple(row) for row in payload["rows"]]
+
+
+def _notable(distance_m: float, scalerank: int) -> bool:
+    """Far away, only well-known cities qualify; close to home, regional centres do too."""
+    return scalerank <= (NEARBY_MAX_SCALERANK if distance_m <= NEARBY_M else LANDMARK_MAX_SCALERANK)
 
 
 def city_ladder(lat: float, lon: float, home_name: str) -> list[dict[str, Any]]:
-    """Great-circle distances from home to real cities, one per distance band growing by ×1.3,
-    picking the most populous city in each band."""
+    """Great-circle distances from home to notable real cities, at most one per distance band
+    (bands grow ×1.3). Within a band the most prominent city on the map wins (Natural Earth
+    scalerank), then the most populous."""
     candidates = []
-    for name, country, plat, plon, population in places():
+    for name, country, plat, plon, population, scalerank in places():
         distance = haversine_m(lat, lon, plat, plon)
-        if distance >= max(HOME_RADIUS_M, LANDMARK_MIN_M) and name != home_name:
-            candidates.append((distance, population, name, country))
+        if distance >= max(HOME_RADIUS_M, LANDMARK_MIN_M) and name != home_name and _notable(distance, scalerank):
+            candidates.append((distance, scalerank, population, name, country))
     candidates.sort()
     ladder: list[dict[str, Any]] = []
     upper = LANDMARK_MIN_M * LANDMARK_STEP
-    band: list[tuple[float, int, str, str]] = []
-    for item in candidates + [(math.inf, 0, "", "")]:
+    band: list[tuple[float, int, int, str, str]] = []
+    for item in candidates + [(math.inf, 0, 0, "", "")]:
         while item[0] >= upper:
             if band:
-                distance, _, name, country = max(band, key=lambda c: c[1])
+                distance, _, _, name, country = min(band, key=lambda c: (c[1], -c[2]))
                 ladder.append({"name": f"{home_name} → {name}", "place": name, "country": country,
                                "distance_m": round(distance), "approx": False, "kind": "great_circle"})
                 band = []
@@ -216,3 +228,34 @@ def city_ladder(lat: float, lon: float, home_name: str) -> list[dict[str, Any]]:
             upper *= LANDMARK_STEP
         band.append(item)
     return ladder
+
+
+# --- home-city suggestions ----------------------------------------------------------------------
+
+def _fold(text: str) -> str:
+    """Case- and accent-insensitive form for matching ("São Paulo" ~ "sao paulo")."""
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(ch))
+
+
+@cache
+def cities() -> list[tuple[str, str, str, int, str]]:
+    """(name, state, country, population, folded name) from GeoNames, most populous first."""
+    payload = json.loads(CITIES_FILE.read_text(encoding="utf-8"))
+    return [(n, s, c, p, _fold(n)) for n, s, c, p in payload["rows"]]
+
+
+def suggest(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Cities whose name starts with the query (then contains it), most populous first."""
+    needle = _fold(" ".join(query.split()))
+    if len(needle) < 2:
+        return []
+    prefix, inside = [], []
+    for name, state, country, population, folded in cities():
+        if folded.startswith(needle):
+            prefix.append((name, state, country, population))
+        elif needle in folded and len(inside) < limit:
+            inside.append((name, state, country, population))
+        if len(prefix) >= limit:
+            break
+    return [{"label": ", ".join(part for part in (name, state, country) if part), "name": name, "state": state,
+             "country": country, "population": population} for name, state, country, population in (prefix + inside)[:limit]]

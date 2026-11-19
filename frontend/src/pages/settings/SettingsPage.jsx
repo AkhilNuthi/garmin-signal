@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { CheckCircle2, Database, Footprints, KeyRound, LockKeyhole, MapPin, Palette, RefreshCw, TriangleAlert, X } from 'lucide-react'
-import { useClearHome, useLiveHome, useSaveHome, useSavePreferences, useSettings, useStepsBackfill, useSync } from '../../api/hooks.js'
+import { useCitySuggestions, useClearHome, useLiveHome, useSaveHome, useSavePreferences, useSettings, useStepsBackfill, useSync } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useTheme } from '../../app/providers/ThemeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
@@ -166,7 +166,13 @@ function HomeCard({ live }) {
   const clear = useClearHome()
   const { notify } = useToast()
   const [query, setQuery] = useState('')
+  const [typed, setTyped] = useState('')
+  const suggestions = useCitySuggestions(typed)
   const current = home.data?.home
+  useEffect(() => {
+    const timer = setTimeout(() => setTyped(query), 200)
+    return () => clearTimeout(timer)
+  }, [query])
 
   const submit = event => {
     event.preventDefault()
@@ -191,14 +197,18 @@ function HomeCard({ live }) {
         ) : <p className={page.small}>Set where you live to turn your city, state and country boundaries into milestones, and to see which real cities you could have walked to from home.</p>}
         <form className={page.row} onSubmit={submit}>
           <Field label={current ? 'Change home city' : 'City or town'}>
-            <input className={inputClass} value={query} minLength={2} maxLength={120} placeholder="e.g. Bengaluru, India" onChange={e => setQuery(e.target.value)} disabled={!live && !current} />
+            <input className={inputClass} value={query} minLength={2} maxLength={120} placeholder="Start typing, e.g. Bengaluru" list="home-city-options"
+              autoComplete="off" onChange={e => setQuery(e.target.value)} disabled={!live && !current} />
+            <datalist id="home-city-options">
+              {(suggestions.data?.items ?? []).map(s => <option key={s.label} value={s.label} />)}
+            </datalist>
           </Field>
           <Button type="submit" variant="primary" icon={MapPin} disabled={save.isPending || query.trim().length < 2}>
             {save.isPending ? 'Looking up…' : 'Look up'}
           </Button>
           {current && <Button icon={X} variant="ghost" disabled={clear.isPending} onClick={() => clear.mutate(undefined, { onSuccess: () => notify('Home city removed') })}>Remove</Button>}
         </form>
-        <p className={page.note}>Only the name you type is sent, once, to OpenStreetMap Nominatim (three requests: city, state, country). The boundaries are stored locally. Boundary data © OpenStreetMap contributors, ODbL.</p>
+        <p className={page.note}>Only the name you type is sent, once, to OpenStreetMap Nominatim (three requests: city, state, country). The boundaries are stored locally. Suggestions come from a city list bundled with Signal (GeoNames, CC BY 4.0): every Indian town of 15,000+ people and larger cities worldwide. Boundary data © OpenStreetMap contributors, ODbL.</p>
       </div>
     </Card>
   )

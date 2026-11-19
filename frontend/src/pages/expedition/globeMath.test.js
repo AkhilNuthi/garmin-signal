@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { geoArea } from 'd3-geo'
-import { antipode, destination, isVisible, lonDelta, rewindForD3, rotationFor, routeCoordinates, subsolarPoint, walkerAt } from './globeMath.js'
+import { antipode, destination, isVisible, lonDelta, rewindForD3, rotationFor, stationFill, routeCoordinates, subsolarPoint, walkerAt } from './globeMath.js'
 
 const BENGALURU = [77.59, 12.98]
 
@@ -49,5 +49,14 @@ describe('globe geometry', () => {
     const fixed = rewindForD3(ccw)
     expect(geoArea(fixed)).toBeLessThan(0.001)
     expect(rewindForD3(fixed).coordinates).toEqual(fixed.coordinates)
+  })
+
+  it('fills evenly spaced stations linearly within each segment', () => {
+    const stops = [150, 4_500, 20_000, 40_000]
+    expect(stationFill(0, stops)).toBe(0)
+    expect(stationFill(75, stops)).toBeCloseTo(12.5, 6)
+    expect(stationFill(150, stops)).toBeCloseTo(25, 6)
+    expect(stationFill(4_500 + (20_000 - 4_500) / 2, stops)).toBeCloseTo(62.5, 6)
+    expect(stationFill(99_999, stops)).toBe(100)
   })
 })

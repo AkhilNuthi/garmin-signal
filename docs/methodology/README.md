@@ -27,7 +27,7 @@ Every number Signal derives, as opposed to the ones it passes through from Garmi
 | 10K forecast | [race-forecast.md](race-forecast.md) | B | 2.0 |
 | Week-over-week observations | [observations.md](observations.md) | B | 2.0 |
 | Intensity minutes | [intensity-minutes.md](intensity-minutes.md) | A | 1.0 |
-| Expedition distances, home milestones and facts | [expedition.md](expedition.md) | B | 2.1 |
+| Expedition distances, home milestones and facts | [expedition.md](expedition.md) | B | 2.2 |
 
 ## Passed through from Garmin, not recomputed
 

@@ -216,6 +216,11 @@
 .markerStagger .markerLabel { margin-top: 26px; }
 .markerStart { transform: translateX(-12%); justify-items: start; text-align: left; }
 
+/* Evenly spaced stations: icons sit on the track ends, labels never overlap. */
+.stations .markerStart { transform: translateX(-19px); }
+.stations .markerEnd { transform: translateX(calc(-100% + 19px)); }
+.stations .markerLabel { max-width: 150px; }
+
 /* ---------- Details ---------- */
 .nextBody {
   display: flex;

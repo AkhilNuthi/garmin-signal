@@ -62,13 +62,13 @@ METHODS: dict[str, dict[str, Any]] = {
         "refs": ["Bull et al. 2020, Br J Sports Med 54:1451 (WHO guidelines)"],
     },
     "expedition": {
-        "version": "2.1", "grade": "B", "doc": "expedition.md",
+        "version": "2.2", "grade": "B", "doc": "expedition.md",
         "summary": "Distance is Garmin's step distance, or steps × your median measured stride. The Earth is "
                    "the WGS84 equatorial circumference; Everest is the 2020 survey height. Home milestones are "
                    "OpenStreetMap boundary perimeters measured along great circles at a fixed map resolution.",
         "refs": ["NIMA TR8350.2 (WGS 84)", "Survey of India & Nepal 2020 (8,848.86 m)",
                  "Paluch et al. 2022, Lancet Public Health 7:e219",
-                 "OpenStreetMap contributors (ODbL), via Nominatim", "Natural Earth populated places (public domain)"],
+                 "OpenStreetMap contributors (ODbL), via Nominatim", "Natural Earth populated places (public domain)", "GeoNames cities15000 (CC BY 4.0)"],
     },
 }
 
