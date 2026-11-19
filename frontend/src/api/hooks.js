@@ -14,6 +14,7 @@ export const keys = {
   recovery: (mode, days) => ['recovery', mode, days],
   journey: mode => ['journey', mode],
   home: mode => ['home', mode],
+  predictions: ['predictions'],
   achievements: mode => ['achievements', mode],
   results: mode => ['results', mode],
 }
@@ -53,6 +54,16 @@ export const useCitySuggestions = query =>
     staleTime: Infinity,
     placeholderData: keepPreviousData,
   })
+/** Forecasts from the ML service exist only for your own data, never the demo athlete. */
+export const usePredictions = () => {
+  const { isDemo } = useMode()
+  return useQuery({
+    queryKey: keys.predictions,
+    queryFn: ({ signal }) => request('/api/v1/predictions', { signal }),
+    enabled: !isDemo,
+    staleTime: 10 * 60_000,
+  })
+}
 export const useAchievements = () => useModeQuery(keys.achievements, '/api/achievements')
 export const useResults = () => useModeQuery(keys.results, '/api/results')
 

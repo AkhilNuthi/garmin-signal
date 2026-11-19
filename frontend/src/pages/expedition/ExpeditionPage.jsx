@@ -3,7 +3,8 @@ import {
   Award, Building2, CalendarCheck, Flag, Flame, Footprints, Globe, House, Lock, Map, Medal, MoonStar, Mountain, NotebookPen,
   Repeat, Rocket, Shapes, Sunrise, Trophy,
 } from 'lucide-react'
-import { useAchievements, useHome, useJourney } from '../../api/hooks.js'
+import { useAchievements, useHome, useJourney, usePredictions } from '../../api/hooks.js'
+import { addDays, latestByTarget } from '../../lib/predictions.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { LineChart } from '../../components/charts/LineChart.jsx'
 import { Button, Card, CardHeader, EmptyState, ErrorState, MethodChip, ProgressBar, Ring, Skeleton } from '../../components/ui/index.jsx'
@@ -149,6 +150,8 @@ function GeoTrack({ journey }) {
 
 function GeoNextCard({ journey }) {
   const next = journey.next_geo_milestone
+  const predictions = usePredictions()
+  const eta = next && latestByTarget(predictions.data?.items, 'steps_eta')[`eta_days_${next.id}`]
   const items = journey.geo_milestones
   const index = items.findIndex(m => m.id === next?.id)
   const from = index > 0 ? items[index - 1].distance_m : 0
@@ -165,6 +168,11 @@ function GeoNextCard({ journey }) {
           <div className={page.stack}>
             <span className={page.small}>{formatKm(next.distance_m, 0)} {next.detail}. At your 30-day pace of <b>{formatKm(journey.pace.meters_per_day_30d, 1)}</b> a day</span>
             <span className={styles.eta}>{next.eta ? `≈ ${formatDate(next.eta, { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Keep walking to get an ETA'}</span>
+            {eta && (
+              <span className={page.small} title="Monte-Carlo simulation from your own past weeks (Signal ML)">
+                80% likely between <b>{formatDate(addDays(eta.target_date, eta.lo), { month: 'short', year: 'numeric' })}</b> and <b>{formatDate(addDays(eta.target_date, eta.hi), { month: 'short', year: 'numeric' })}</b>
+              </span>
+            )}
           </div>
         </div>
       ) : <EmptyState icon={Globe} title="You have circled the planet">Legendary. Keep going: the Moon is next.</EmptyState>}

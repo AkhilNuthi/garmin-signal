@@ -2,6 +2,14 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - Unreleased
+
+### Added
+- **Forecasts from Signal ML** (the new `garmin-signal-ml` service):
+  - **Recovery page:** a "Tomorrow morning" card with HRV and resting-HR forecasts and 80% ranges. It labels honestly whether a model or a simple baseline produced them; rest, typical and hard scenarios appear only once a model beats the baseline. It also shows the illness/overreaching signal.
+  - **Expedition:** the model's 80% ETA range for the next milestone.
+- **`docker-compose.yml` profiles:** `ml` runs the forecasting worker; `mlflow` adds the MLflow UI on port 5000.
+
 ## [0.5.0] - 2026-11-20
 
 ### Added

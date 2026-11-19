@@ -9,6 +9,7 @@ import { READINESS_TONE, SLEEP_STAGES } from '../../components/readiness.js'
 import { Card, CardHeader, EmptyState, ErrorState, InfoTip, MethodChip, Pill, ProgressBar, Ring, Segmented, Skeleton } from '../../components/ui/index.jsx'
 import { formatDate, formatNumber, humanizeLabel } from '../../lib/format.js'
 import page from '../page.module.css'
+import { TomorrowCard } from './TomorrowCard.jsx'
 import styles from './recovery.module.css'
 
 const PERIODS = [[14, '2 weeks'], [30, '30 days'], [90, '90 days']]
@@ -45,6 +46,7 @@ function RecoveryContent({ data }) {
           ) : <EmptyState icon={HeartPulse} title="Not enough data yet" />}
         </Card>
       </div>
+      <TomorrowCard />
       <div className={page.grid4}>
         <Small label="Avg HRV" value={a.hrv_ms != null ? `${Math.round(a.hrv_ms)} ms` : '—'} />
         <Small label="Avg sleep" value={a.sleep_hours != null ? `${a.sleep_hours.toFixed(1)} h` : '—'} hint={a.sleep_score != null ? `score ${Math.round(a.sleep_score)}` : null} />
