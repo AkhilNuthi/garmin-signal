@@ -7,6 +7,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import config
 
 
+def now() -> datetime:
+    """Timezone-aware current time in APP_TIMEZONE (the machine's local zone when unset)."""
+    tz_name = config.app_timezone()
+    if tz_name:
+        try:
+            return datetime.now(ZoneInfo(tz_name))
+        except ZoneInfoNotFoundError:
+            pass
+    return datetime.now().astimezone()
+
+
 def today() -> date:
     tz_name = config.app_timezone()
     if tz_name:

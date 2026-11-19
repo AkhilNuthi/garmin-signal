@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
-from . import config
+from . import config, scheduler
 from .api import ROUTERS
 from .database import init_db
 from .observability import configure_logging, logger
@@ -37,7 +37,10 @@ class SPAStaticFiles(StaticFiles):
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
+    task = scheduler.start()
     yield
+    if task:
+        task.cancel()
 
 
 def create_app() -> FastAPI:
