@@ -3,7 +3,7 @@ import { ChevronDown, Plus, Settings2, Target, Trash2 } from 'lucide-react'
 import { useAddResult, useDeleteResult, useResults, useSavePreferences } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
-import { Button, Card, CardHeader, Drawer, EmptyState, Field, Pill, inputClass } from '../../components/ui/index.jsx'
+import { Button, Card, CardHeader, Drawer, EmptyState, Field, MethodChip, Pill, inputClass } from '../../components/ui/index.jsx'
 import { todayISO } from '../../lib/dates.js'
 import { formatDate, formatGap, formatTime, timeToSeconds } from '../../lib/format.js'
 import page from '../page.module.css'
@@ -18,6 +18,7 @@ export function ForecastCard({ forecast }) {
     <Card>
       <CardHeader kicker="Run-specific" title="10K reality check" actions={
         <>
+          <MethodChip method={forecast.methodology} />
           <Button iconOnly size="small" variant="ghost" icon={Settings2} aria-label="Garmin 10K comparison" onClick={() => setDrawer('garmin')} disabled={isDemo} />
           <Button size="small" icon={Plus} onClick={() => setDrawer('results')}>Results</Button>
         </>
@@ -35,6 +36,12 @@ export function ForecastCard({ forecast }) {
             <div className={styles.compare}>
               <span>Garmin predicts</span><b>{formatTime(forecast.garmin_seconds)}</b>
               <span className={page.muted}>{formatGap(forecast.garmin_seconds - forecast.estimate_seconds)}</span>
+            </div>
+          )}
+          {forecast.vo2max_check && (
+            <div className={styles.compare}>
+              <span>VO₂max {forecast.vo2max_check.vo2max} suggests</span><b>{formatTime(forecast.vo2max_check.seconds)}</b>
+              <span className={page.muted}>{forecast.vo2max_check.agrees ? 'inside your range' : 'outside your range'}</span>
             </div>
           )}
           <p className={page.note}>{forecast.explanation}</p>

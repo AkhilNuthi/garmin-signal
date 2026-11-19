@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { useAchievements, useJourney } from '../../api/hooks.js'
 import { LineChart } from '../../components/charts/LineChart.jsx'
-import { Button, Card, CardHeader, EmptyState, ErrorState, ProgressBar, Ring, Skeleton } from '../../components/ui/index.jsx'
+import { Button, Card, CardHeader, EmptyState, ErrorState, MethodChip, ProgressBar, Ring, Skeleton } from '../../components/ui/index.jsx'
 import { formatCompact, formatDate, formatKm, formatNumber } from '../../lib/format.js'
 import page from '../page.module.css'
 import { EverestClimb } from './EverestClimb.jsx'
@@ -140,7 +140,7 @@ function JourneyDetails({ journey }) {
           ) : <EmptyState title="Walk a little more to see the curve" />}
         </Card>
         <Card>
-          <CardHeader kicker="Fun facts" title="By the numbers" />
+          <CardHeader kicker="Fun facts" title="By the numbers" actions={<MethodChip method={journey.methodology} />} />
           <ul className={styles.facts}>
             {journey.fun_facts.map(f => <li key={f.label}><b>{f.value}</b><span>{f.label}</span></li>)}
             {journey.best_day && <li><b>{formatNumber(journey.best_day.steps)}</b><span>Best day · {formatDate(journey.best_day.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span></li>}

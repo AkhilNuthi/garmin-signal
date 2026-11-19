@@ -1,5 +1,5 @@
 import { Component, useEffect, useId, useRef, useState } from 'react'
-import { AlertTriangle, CircleHelp, X } from 'lucide-react'
+import { AlertTriangle, CircleHelp, FlaskConical, X } from 'lucide-react'
 import { clamp01 } from '../../lib/scales.js'
 import styles from './ui.module.css'
 
@@ -183,6 +183,30 @@ export function InfoTip({ children, label = 'More information' }) {
         <CircleHelp size={15} />
       </button>
       {open && <span role="tooltip" id={id} className={styles.tipBubble}>{children}</span>}
+    </span>
+  )
+}
+
+const GRADE_COLOR = { A: 'var(--status-good)', B: 'var(--series-1)', H: 'var(--status-warning)' }
+
+/** "Method" chip: how a number is calculated, how strong the evidence is and what it cites. */
+export function MethodChip({ method }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  if (!method) return null
+  return (
+    <span className={styles.tip} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" className={styles.methodChip} aria-label={`How this is calculated (${method.grade_label})`} aria-expanded={open}
+        aria-describedby={open ? id : undefined} onClick={() => setOpen(o => !o)} onBlur={() => setOpen(false)}>
+        <FlaskConical size={12} aria-hidden="true" /> Method
+      </button>
+      {open && (
+        <span role="tooltip" id={id} className={cx(styles.tipBubble, styles.methodBubble)}>
+          <span className={styles.methodGrade}><i style={{ background: GRADE_COLOR[method.grade] }} />{method.grade_label} · v{method.version}</span>
+          <span>{method.summary}</span>
+          <span className={styles.methodRefs}>{method.refs.map(ref => <span key={ref}>{ref}</span>)}</span>
+        </span>
+      )}
     </span>
   )
 }
