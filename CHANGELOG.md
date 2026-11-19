@@ -2,7 +2,7 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] - Unreleased
+## [0.5.0] - 2026-11-20
 
 ### Added
 - **Automatic daily sync** while the app runs, at `SYNC_DAILY_AT` (default 06:00 local time; `off` disables it).
