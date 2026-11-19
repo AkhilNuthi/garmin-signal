@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Response
 from .. import clock, repository
 from ..database import connection
 from ..services import journal
+from ..services.recovery import BASELINE_DAYS as READINESS_BASELINE_DAYS
 from .deps import LiveOnly, Source
 from .schemas import JournalEntry, JournalEntryRequest
 
@@ -15,7 +16,7 @@ router = APIRouter(prefix="/api/journal", tags=["journal"])
 
 MonthParam = Annotated[str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$", description="YYYY-MM; defaults to the current month")]
 DateParam = Annotated[date, Path(description="YYYY-MM-DD")]
-BASELINE_DAYS = 31
+BASELINE_DAYS = READINESS_BASELINE_DAYS + 1
 
 
 @router.get("")

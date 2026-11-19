@@ -29,7 +29,7 @@ A local-first multisport analytics dashboard for Garmin Connect. The project com
 No Garmin data connection or cloud deployment has been configured yet. The new Google Cloud project has no billing account attached.
 ## Application
 
-Garmin Signal v0.2 is a private athlete's journal and dashboard for a Garmin watch (built around a Forerunner 265).
+Garmin Signal v0.3 is a private athlete's journal and dashboard for a Garmin watch (built around a Forerunner 265).
 
 | Page | What it shows |
 | --- | --- |
@@ -41,6 +41,8 @@ Garmin Signal v0.2 is a private athlete's journal and dashboard for a Garmin wat
 | **Settings** | Garmin connection, per-stream sync status, full resync, the watch start date (which triggers the step backfill), stride override, theme and privacy details. |
 
 Light, dark and system themes are available. The Journal, Recovery and Expedition pages each have their own themed look.
+
+Every derived number has a **Method** chip that shows how it is calculated, its evidence grade and its sources. The full write-ups, with formulas, assumptions and limitations, are in [docs/methodology](docs/methodology/README.md).
 
 ### Architecture
 

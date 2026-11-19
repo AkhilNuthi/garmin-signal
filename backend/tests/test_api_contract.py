@@ -17,7 +17,7 @@ def test_every_read_endpoint_works_in_both_modes(client, frozen_today, path, mod
 
 def test_demo_today_tells_a_complete_story(client, frozen_today):
     data = client.get("/api/today?mode=demo").json()
-    assert data["readiness"]["score"] is not None and len(data["readiness"]["components"]) == 4
+    assert data["readiness"]["score"] is not None and len(data["readiness"]["components"]) == 5
     assert data["sleep"]["stages"]["deep"] and data["steps"]["value"] and data["latest_activity"]["te_label"]
     assert len(data["week"]) == 7 and data["journey"]["configured"] is True
 

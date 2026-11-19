@@ -6,7 +6,7 @@ import { ShareBar } from '../../components/charts/ShareBar.jsx'
 import { Legend } from '../../components/charts/Tooltip.jsx'
 import { READINESS_TONE, SLEEP_STAGES } from '../../components/readiness.js'
 import { SportIcon } from '../../components/sport/SportIcon.jsx'
-import { Card, CardHeader, EmptyState, ErrorState, InfoTip, Pill, ProgressBar, Ring, Skeleton } from '../../components/ui/index.jsx'
+import { Card, CardHeader, EmptyState, ErrorState, InfoTip, MethodChip, Pill, ProgressBar, Ring, Skeleton } from '../../components/ui/index.jsx'
 import { WEEKDAYS_SHORT, todayISO } from '../../lib/dates.js'
 import { formatCompact, formatDate, formatHours, formatKm, formatNumber, formatRelativeDay } from '../../lib/format.js'
 import page from '../page.module.css'
@@ -64,7 +64,7 @@ function TodayContent({ data }) {
           <CardHeader kicker="Latest session" title="Last activity" actions={<Link className={styles.link} to="/training">All training <ArrowRight size={13} /></Link>} />
           {data.latest_activity ? <ActivityCard activity={data.latest_activity} /> : <EmptyState icon={Footprints} title="No activities yet">Sync your Garmin to see your sessions here.</EmptyState>}
         </Card>
-        <ObservationsCard observations={data.observations} />
+        <ObservationsCard observations={data.observations} method={data.observations_methodology} />
       </div>
       <ExpeditionTeaser journey={data.journey} />
     </>
@@ -85,9 +85,12 @@ function ReadinessCard({ readiness }) {
   return (
     <Card>
       <CardHeader kicker="Signal readiness" title="How ready are you?" actions={
-        <InfoTip label="How readiness is calculated">
-          Signal's own transparent estimate (not Garmin Training Readiness): HRV vs your baseline, sleep score, resting HR vs your 30-day median and Body Battery peak, weighted and shown below. Not medical advice.
-        </InfoTip>
+        <>
+          <MethodChip method={readiness.methodology} />
+          <InfoTip label="How readiness is calculated">
+            Signal's own estimate (not Garmin Training Readiness): your 7-day HRV and today's resting HR against your own 60-day normal range, sleep score and duration, and Body Battery peak, weighted and shown below. Not medical advice.
+          </InfoTip>
+        </>
       } />
       <div className={styles.readiness}>
         <Ring value={readiness.score / 100} size={124} stroke={11} color={tone.color} label={`Readiness ${readiness.score} of 100, ${readiness.label}`}>
@@ -191,7 +194,7 @@ function IntensityCard({ intensity }) {
   const pct = intensity.goal ? intensity.weighted / intensity.goal : 0
   return (
     <Card>
-      <CardHeader kicker="This week" title="Intensity minutes" actions={<InfoTip>Garmin counts vigorous minutes double. The weekly goal follows WHO guidance (150 minutes).</InfoTip>} />
+      <CardHeader kicker="This week" title="Intensity minutes" actions={<MethodChip method={intensity.methodology} />} />
       <div className={styles.readiness}>
         <Ring value={pct} size={112} stroke={10} color="var(--series-2)" label={`${intensity.weighted} of ${intensity.goal} intensity minutes`}>
           <span className={styles.ringNumber}>{intensity.weighted}</span>
@@ -256,11 +259,11 @@ function WeekStrip({ week }) {
   )
 }
 
-function ObservationsCard({ observations }) {
+function ObservationsCard({ observations, method }) {
   const icons = { up: ArrowUpRight, down: ArrowDownRight, flat: Minus }
   return (
     <Card>
-      <CardHeader kicker="Last 7 days vs prior 7" title="What changed" />
+      <CardHeader kicker="Last 7 days vs prior 7" title="What changed" actions={<MethodChip method={method} />} />
       {observations.length ? (
         <ul className={page.list}>
           {observations.map(o => {
