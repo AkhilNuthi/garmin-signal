@@ -2,6 +2,16 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-11-20
+
+### Added
+- **Automatic daily sync** while the app runs, at `SYNC_DAILY_AT` (default 06:00 local time; `off` disables it).
+- **`GET /api/v1/export/{daily,activities,steps}`**: a versioned, read-only export for the ML service, with no raw payloads and no GPS.
+- **Predictions inbox** (`/api/v1/predictions`, schema v5): token-protected (`ML_INGEST_TOKEN`) storage for forecasts with intervals, nominal coverage and backtest skill.
+
+### Fixed
+- Validation errors no longer turn into a 500 when a request contains NaN or Infinity.
+
 ## [0.4.0] - 2026-11-20
 
 ### Added

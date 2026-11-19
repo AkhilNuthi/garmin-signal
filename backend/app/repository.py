@@ -208,6 +208,27 @@ def clear_home(db: sqlite3.Connection) -> None:
     db.execute("DELETE FROM home_location WHERE id=1")
 
 
+PREDICTION_COLUMNS = ("model", "model_version", "target", "target_date", "point", "lo", "hi", "coverage", "baseline_skill")
+
+
+def upsert_predictions(db: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> int:
+    """A newer forecast for the same model, target and date replaces the older one."""
+    payload = [{c: row.get(c) for c in PREDICTION_COLUMNS} for row in rows]
+    db.executemany(
+        f"INSERT INTO predictions({','.join(PREDICTION_COLUMNS)}) VALUES({','.join(':' + c for c in PREDICTION_COLUMNS)}) "
+        "ON CONFLICT(model, target, target_date) DO UPDATE SET "
+        + ",".join(f"{c}=excluded.{c}" for c in PREDICTION_COLUMNS[4:] + ("model_version",)) + ", created_at=CURRENT_TIMESTAMP",
+        payload,
+    )
+    return len(payload)
+
+
+def list_predictions(db: sqlite3.Connection, target: str | None = None, since: str | None = None) -> list[dict[str, Any]]:
+    sql = (f"SELECT {','.join(PREDICTION_COLUMNS)}, created_at FROM predictions "
+           "WHERE (? IS NULL OR target = ?) AND (? IS NULL OR target_date >= ?) ORDER BY target, target_date, model")
+    return [dict(row) for row in db.execute(sql, (target, target, since, since))]
+
+
 def get_sync_state(db: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return {row["stream"]: dict(row) for row in db.execute("SELECT * FROM sync_state")}
 
