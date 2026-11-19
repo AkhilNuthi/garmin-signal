@@ -32,3 +32,18 @@
 @media (max-width: 680px) {
   .formRow { grid-template-columns: 1fr; }
 }
+
+.homeForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.homeForm > label {
+  flex: 1 1 220px;
+}
+
+.homeForm > button {
+  min-height: 38px;
+}
