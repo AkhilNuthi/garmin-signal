@@ -195,7 +195,7 @@ function HomeCard({ live }) {
             ))}
           </ul>
         ) : <p className={page.small}>Set where you live to turn your city, state and country boundaries into milestones, and to see which real cities you could have walked to from home.</p>}
-        <form className={page.row} onSubmit={submit}>
+        <form className={styles.homeForm} onSubmit={submit}>
           <Field label={current ? 'Change home city' : 'City or town'}>
             <input className={inputClass} value={query} minLength={2} maxLength={120} placeholder="Start typing, e.g. Bengaluru" list="home-city-options"
               autoComplete="off" onChange={e => setQuery(e.target.value)} disabled={!live && !current} />
