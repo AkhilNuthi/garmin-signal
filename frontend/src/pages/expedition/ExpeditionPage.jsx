@@ -3,7 +3,8 @@ import {
   Award, Building2, CalendarCheck, Flag, Flame, Footprints, Globe, Lock, Map, Medal, MoonStar, Mountain, NotebookPen,
   Repeat, Rocket, Shapes, Sunrise, Trophy,
 } from 'lucide-react'
-import { useAchievements, useJourney } from '../../api/hooks.js'
+import { useAchievements, useHome, useJourney } from '../../api/hooks.js'
+import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { LineChart } from '../../components/charts/LineChart.jsx'
 import { Button, Card, CardHeader, EmptyState, ErrorState, MethodChip, ProgressBar, Ring, Skeleton } from '../../components/ui/index.jsx'
 import { formatCompact, formatDate, formatKm, formatNumber } from '../../lib/format.js'
@@ -37,8 +38,25 @@ export default function ExpeditionPage() {
   )
 }
 
+const GEO_ICONS = { city: Building2, state: Map, country: Flag, earth: Globe }
+const TRACK_FLOOR_M = 10_000
+
+/** Log-scale position (0–100) so a 150 km city ring and a 40,000 km Earth both fit on one track. */
+function logPosition(meters, max) {
+  return meters <= TRACK_FLOOR_M ? 0 : Math.min(100, (Math.log(meters / TRACK_FLOOR_M) / Math.log(max / TRACK_FLOOR_M)) * 100)
+}
+
+function milestoneStatus(m) {
+  if (m.reached_on) return formatDate(m.reached_on, { month: 'short', year: 'numeric' })
+  return m.eta ? `≈ ${formatDate(m.eta, { month: 'short', year: 'numeric' })}` : 'locked'
+}
+
 function Hero({ journey }) {
   const { totals, earth, milestones } = journey
+  const { isDemo } = useMode()
+  const home = useHome()
+  const levels = home.data?.home?.levels
+  const outlines = levels ? { city: levels.city?.outline, state: levels.state?.outline, country: levels.country?.outline } : null
   const pct = earth.progress * 100
   return (
     <section className={styles.hero} aria-labelledby="expedition-title">
@@ -60,9 +78,19 @@ function Hero({ journey }) {
               <Link to="/settings#expedition"><Button variant="primary" size="small">Set start date</Button></Link>
             </div>
           )}
+          {journey.configured && !journey.home && !isDemo && (
+            <div className={styles.cta}>
+              <span>Add your home city to walk around your city, state and country, and see how far you would have got from home.</span>
+              <Link to="/settings#home"><Button variant="primary" size="small">Set home city</Button></Link>
+            </div>
+          )}
+          <span className={styles.globeHint}>Drag the globe to look around · double-click to return</span>
         </div>
-        <Globe3D progress={earth.progress} />
+        <Globe3D home={journey.home} lapProgress={earth.lap_progress} laps={earth.laps} outlines={outlines} />
       </div>
+
+      {journey.geo_milestones.length > 0 ? <GeoTrack journey={journey} /> : (
+      <>
 
       <div className={styles.track} role="img" aria-label={`${pct.toFixed(2)}% of the way around the world (50 million steps)`}>
         <div className={styles.trackBar}><span style={{ width: `${Math.min(100, pct)}%` }} /></div>
@@ -84,9 +112,66 @@ function Hero({ journey }) {
       </div>
       <div className={styles.trackFoot}>
         <span>{pct.toFixed(2)}% around the world</span>
-        <span>50M steps ≈ 40,075 km</span>
+        <span>{formatCompact(earth.target_steps)} steps ≈ {formatKm(earth.circumference_m, 0)}</span>
       </div>
+      </>
+      )}
     </section>
+  )
+}
+
+function GeoTrack({ journey }) {
+  const { geo_milestones: items, totals, earth, home } = journey
+  const max = items.at(-1).distance_m
+  return (
+    <>
+      <div className={styles.track} role="img"
+        aria-label={`${formatKm(totals.distance_m, 0)} walked from ${home.name}: ${items.map(m => `${m.name} ${m.reached_on ? 'reached' : 'not yet'}`).join(', ')}`}>
+        <div className={styles.trackBar}><span style={{ width: `${logPosition(totals.distance_m, max)}%` }} /></div>
+        {items.map((m, i) => {
+          const Icon = GEO_ICONS[m.id] ?? Flag
+          const placement = i === items.length - 1 ? styles.markerEnd : i === items.length - 2 ? styles.markerStagger : ''
+          return (
+            <div key={m.id} className={`${styles.marker} ${placement} ${m.reached_on ? styles.markerLit : ''}`} style={{ left: `${logPosition(m.distance_m, max)}%` }}>
+              <span className={styles.markerIcon}><Icon size={14} /></span>
+              <span className={styles.markerLabel}>
+                <b>{m.name}</b>
+                <small>{formatKm(m.distance_m, 0)} · {milestoneStatus(m)}</small>
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <div className={styles.trackFoot}>
+        <span>{(earth.lap_progress * 100).toFixed(2)}% around the world{earth.laps > 0 ? ` · lap ${earth.laps + 1}` : ''}</span>
+        <span>Log scale · from {home.name}</span>
+      </div>
+    </>
+  )
+}
+
+function GeoNextCard({ journey }) {
+  const next = journey.next_geo_milestone
+  const items = journey.geo_milestones
+  const index = items.findIndex(m => m.id === next?.id)
+  const from = index > 0 ? items[index - 1].distance_m : 0
+  return (
+    <Card className={styles.nextCard}>
+      <CardHeader kicker="Next milestone" title={next ? next.name : 'Every boundary walked!'} />
+      {next ? (
+        <div className={styles.nextBody}>
+          <Ring value={(journey.totals.distance_m - from) / (next.distance_m - from)} size={108} stroke={10} color="var(--series-7)"
+            label={`${formatKm(next.remaining_m, 0)} to ${next.name}`}>
+            <b className={styles.ringBig}>{formatKm(next.remaining_m, 0)}</b>
+            <span className={page.muted}>to go</span>
+          </Ring>
+          <div className={page.stack}>
+            <span className={page.small}>{formatKm(next.distance_m, 0)} {next.detail}. At your 30-day pace of <b>{formatKm(journey.pace.meters_per_day_30d, 1)}</b> a day</span>
+            <span className={styles.eta}>{next.eta ? `≈ ${formatDate(next.eta, { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Keep walking to get an ETA'}</span>
+          </div>
+        </div>
+      ) : <EmptyState icon={Globe} title="You have circled the planet">Legendary. Keep going: the Moon is next.</EmptyState>}
+    </Card>
   )
 }
 
@@ -97,6 +182,7 @@ function JourneyDetails({ journey }) {
   return (
     <>
       <div className={page.grid3}>
+        {journey.geo_milestones.length > 0 ? <GeoNextCard journey={journey} /> : (
         <Card className={styles.nextCard}>
           <CardHeader kicker="Next milestone" title={next ? next.name : 'All milestones reached!'} />
           {next ? (
@@ -113,6 +199,7 @@ function JourneyDetails({ journey }) {
             </div>
           ) : <EmptyState icon={Globe} title="You've circled the planet">Legendary. Keep going — the Moon is next.</EmptyState>}
         </Card>
+        )}
         <Card>
           <CardHeader kicker="As far as…" title={passed ? passed.name : 'Your first landmark'} />
           <div className={page.stack}>

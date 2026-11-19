@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { CheckCircle2, Database, Footprints, KeyRound, LockKeyhole, Palette, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useSavePreferences, useSettings, useStepsBackfill, useSync } from '../../api/hooks.js'
+import { CheckCircle2, Database, Footprints, KeyRound, LockKeyhole, MapPin, Palette, RefreshCw, TriangleAlert, X } from 'lucide-react'
+import { useClearHome, useLiveHome, useSaveHome, useSavePreferences, useSettings, useStepsBackfill, useSync } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useTheme } from '../../app/providers/ThemeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
 import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented, Skeleton, inputClass } from '../../components/ui/index.jsx'
 import { todayISO } from '../../lib/dates.js'
-import { formatDate, formatNumber, formatTimeAgo } from '../../lib/format.js'
+import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/format.js'
 import page from '../page.module.css'
 import styles from './settings.module.css'
 
@@ -37,6 +37,7 @@ export default function SettingsPage() {
           </div>
           <div className={page.stackLg}>
             <ExpeditionCard settings={settings.data} />
+            <HomeCard live={settings.data.live_configured} />
             <AppearanceCard />
             <PrivacyCard settings={settings.data} />
           </div>
@@ -153,6 +154,52 @@ function ExpeditionCard({ settings }) {
           {backfill.data && <span className={page.small}>{backfill.data.chunks_fetched} batches fetched, {backfill.data.chunks_skipped} already stored</span>}
         </div>
       </form>
+    </Card>
+  )
+}
+
+const LEVEL_LABELS = { city: 'City', state: 'State', country: 'Country' }
+
+function HomeCard({ live }) {
+  const home = useLiveHome()
+  const save = useSaveHome()
+  const clear = useClearHome()
+  const { notify } = useToast()
+  const [query, setQuery] = useState('')
+  const current = home.data?.home
+
+  const submit = event => {
+    event.preventDefault()
+    save.mutate(query, {
+      onSuccess: r => { setQuery(''); notify(`Home set to ${r.home.name}`) },
+      onError: e => notify(e.message, 'error'),
+    })
+  }
+
+  return (
+    <Card id="home">
+      <CardHeader kicker="The Expedition" title="Home city" actions={<MapPin size={16} />} />
+      <div className={page.stackLg}>
+        {current ? (
+          <ul className={page.list}>
+            <li><span style={{ flex: 1 }}><b>{current.name}</b></span><span className={page.muted}>{current.display_name}</span></li>
+            {Object.entries(current.levels).filter(([, level]) => level).map(([key, level]) => (
+              <li key={key}><span style={{ flex: 1 }}>{LEVEL_LABELS[key]} · {level.name}</span>
+                <span className={page.muted}>{level.perimeter_m ? `${formatKm(level.perimeter_m, 0)} around` : 'no boundary'}</span></li>
+            ))}
+          </ul>
+        ) : <p className={page.small}>Set where you live to turn your city, state and country boundaries into milestones, and to see which real cities you could have walked to from home.</p>}
+        <form className={page.row} onSubmit={submit}>
+          <Field label={current ? 'Change home city' : 'City or town'}>
+            <input className={inputClass} value={query} minLength={2} maxLength={120} placeholder="e.g. Bengaluru, India" onChange={e => setQuery(e.target.value)} disabled={!live && !current} />
+          </Field>
+          <Button type="submit" variant="primary" icon={MapPin} disabled={save.isPending || query.trim().length < 2}>
+            {save.isPending ? 'Looking up…' : 'Look up'}
+          </Button>
+          {current && <Button icon={X} variant="ghost" disabled={clear.isPending} onClick={() => clear.mutate(undefined, { onSuccess: () => notify('Home city removed') })}>Remove</Button>}
+        </form>
+        <p className={page.note}>Only the name you type is sent, once, to OpenStreetMap Nominatim (three requests: city, state, country). The boundaries are stored locally. Boundary data © OpenStreetMap contributors, ODbL.</p>
+      </div>
     </Card>
   )
 }
