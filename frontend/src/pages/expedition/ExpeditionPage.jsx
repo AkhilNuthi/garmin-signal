@@ -89,7 +89,7 @@ function Hero({ journey }) {
         <Globe3D home={journey.home} lapProgress={earth.lap_progress} laps={earth.laps} outlines={outlines} />
       </div>
 
-      {journey.geo_milestones.length > 0 ? <GeoTrack journey={journey} /> : (
+      {journey.geo_milestones?.length > 0 ? <GeoTrack journey={journey} /> : (
       <>
 
       <div className={styles.track} role="img" aria-label={`${pct.toFixed(2)}% of the way around the world (50 million steps)`}>
@@ -182,7 +182,7 @@ function JourneyDetails({ journey }) {
   return (
     <>
       <div className={page.grid3}>
-        {journey.geo_milestones.length > 0 ? <GeoNextCard journey={journey} /> : (
+        {journey.geo_milestones?.length > 0 ? <GeoNextCard journey={journey} /> : (
         <Card className={styles.nextCard}>
           <CardHeader kicker="Next milestone" title={next ? next.name : 'All milestones reached!'} />
           {next ? (
