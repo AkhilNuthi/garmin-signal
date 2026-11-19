@@ -2,7 +2,7 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-11-20
 
 ### Added
 - **Home city.** A one-time OpenStreetMap lookup in Settings stores your city, state and country boundaries locally (schema v4). Their perimeters become Expedition milestones, and the fun facts become local, for example "Around Bengaluru 4.7×".
