@@ -69,3 +69,16 @@ export function rewindForD3(geometry) {
   const fixed = polygons.map(rings => (geoArea({ type: 'Polygon', coordinates: rings }) > 2 * Math.PI ? rings.map(r => [...r].reverse()) : rings))
   return { type: 'MultiPolygon', coordinates: fixed }
 }
+
+/**
+ * Stations sit evenly along the track (a 153 km city and a 40,075 km Earth can't share a linear
+ * scale), and the bar fills each segment linearly between its two stations.
+ */
+export function stationFill(meters, distances) {
+  const stops = [0, ...distances]
+  const gap = 100 / (stops.length - 1)
+  for (let i = 1; i < stops.length; i++) {
+    if (meters < stops[i]) return (i - 1 + (meters - stops[i - 1]) / (stops[i] - stops[i - 1])) * gap
+  }
+  return 100
+}

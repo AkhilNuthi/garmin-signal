@@ -64,6 +64,8 @@ def test_city_ladder_grows_geometrically_with_real_cities():
     distances = [c["distance_m"] for c in ladder]
     assert distances == sorted(distances) and distances[0] >= geo.LANDMARK_MIN_M
     assert any(c["place"] == "Chennai" for c in ladder)
+    # the most prominent city in a band wins, so minor towns don't become landmarks
+    assert not any(c["place"] == "Sholapur" for c in ladder) and any(c["place"] == "Mumbai" for c in ladder)
     assert all(c["name"].startswith("Bengaluru → ") for c in ladder)
 
 
@@ -191,3 +193,15 @@ def test_home_api_surfaces_lookup_errors(client, monkeypatch):
     monkeypatch.setattr(geo, "lookup", missing)
     response = client.put("/api/home?mode=live", json={"query": "Atlantis"})
     assert response.status_code == 404 and "no such place" in response.json()["detail"]
+
+
+def test_suggestions_cover_indian_towns_and_ignore_case_and_accents():
+    assert geo.suggest("mangal")[0]["label"] == "Mangaluru, Karnataka, India"
+    assert geo.suggest("BENGAL")[0]["label"] == "Bengaluru, Karnataka, India"
+    assert geo.suggest("sao paulo")[0]["country"] == "Brazil"
+    assert geo.suggest("b") == [] and len(geo.suggest("ma", limit=5)) == 5
+
+
+def test_suggest_api(client):
+    items = client.get("/api/home/suggest", params={"q": "hubbal"}).json()["items"]
+    assert items[0]["label"] == "Hubballi, Karnataka, India"

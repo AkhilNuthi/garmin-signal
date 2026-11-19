@@ -45,6 +45,14 @@ export const useJourney = () => useModeQuery(keys.journey, '/api/journey')
 export const useHome = () => useModeQuery(keys.home, '/api/home')
 export const useLiveHome = () =>
   useQuery({ queryKey: keys.home('live'), queryFn: ({ signal }) => request('/api/home', { signal, params: { mode: 'live' } }) })
+export const useCitySuggestions = query =>
+  useQuery({
+    queryKey: ['home', 'suggest', query],
+    queryFn: ({ signal }) => request('/api/home/suggest', { signal, params: { q: query } }),
+    enabled: query.trim().length >= 2,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  })
 export const useAchievements = () => useModeQuery(keys.achievements, '/api/achievements')
 export const useResults = () => useModeQuery(keys.results, '/api/results')
 
