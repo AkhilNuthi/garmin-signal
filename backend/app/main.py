@@ -7,7 +7,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
@@ -75,6 +77,12 @@ def create_app() -> FastAPI:
         logger.info("request complete", extra={"request_id": request_id, "method": request.method, "route": route,
                                                "status_code": response.status_code, "duration_ms": round((time.perf_counter() - started) * 1000, 2)})
         return response
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        # Leave out the echoed input: it can hold NaN/Infinity, which JSON can't encode (a 422 would become a 500).
+        detail = [{k: v for k, v in error.items() if k in ("type", "loc", "msg")} for error in exc.errors()]
+        return JSONResponse(status_code=422, content={"detail": detail})
 
     for router in ROUTERS:
         app.include_router(router)
