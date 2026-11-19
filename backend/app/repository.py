@@ -180,6 +180,34 @@ def set_preference(db: sqlite3.Connection, key: str, value: Any) -> None:
         )
 
 
+def get_home(db: sqlite3.Connection, *, outlines: bool = False) -> dict[str, Any] | None:
+    """The stored home location; outlines are only loaded when asked for (they're the bulky part)."""
+    row = db.execute("SELECT summary_json, outlines_json FROM home_location WHERE id=1").fetchone()
+    if not row:
+        return None
+    home = json_load(row[0])
+    if outlines:
+        shapes = json_load(row[1])
+        for level, data in home["levels"].items():
+            if data:
+                data["outline"] = shapes.get(level)
+    return home
+
+
+def set_home(db: sqlite3.Connection, home: dict[str, Any]) -> None:
+    summary = {**home, "levels": {k: ({kk: vv for kk, vv in v.items() if kk != "outline"} if v else None) for k, v in home["levels"].items()}}
+    shapes = {k: v.get("outline") for k, v in home["levels"].items() if v}
+    db.execute(
+        "INSERT INTO home_location(id,summary_json,outlines_json,updated_at) VALUES(1,?,?,CURRENT_TIMESTAMP) "
+        "ON CONFLICT(id) DO UPDATE SET summary_json=excluded.summary_json, outlines_json=excluded.outlines_json, updated_at=CURRENT_TIMESTAMP",
+        (_dump(summary), _dump(shapes)),
+    )
+
+
+def clear_home(db: sqlite3.Connection) -> None:
+    db.execute("DELETE FROM home_location WHERE id=1")
+
+
 def get_sync_state(db: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return {row["stream"]: dict(row) for row in db.execute("SELECT * FROM sync_state")}
 

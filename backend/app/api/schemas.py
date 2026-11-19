@@ -51,6 +51,18 @@ class PreferencesPatch(BaseModel):
         return value
 
 
+class HomeRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=120, description="City or town, e.g. 'Bengaluru' or 'Bengaluru, India'")
+
+    @field_validator("query")
+    @classmethod
+    def trimmed(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if len(value) < 2:
+            raise ValueError("query must have at least 2 characters")
+        return value
+
+
 class JournalEntryRequest(BaseModel):
     mood: int | None = Field(default=None, ge=1, le=5)
     energy: int | None = Field(default=None, ge=1, le=5)

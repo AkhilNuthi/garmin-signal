@@ -14,7 +14,7 @@ router = APIRouter(prefix="/api", tags=["expedition"])
 
 @router.get("/journey")
 def journey(source: Source) -> dict[str, Any]:
-    return journey_view(source.step_days(), source.daily(), source.preferences(), today=clock.today())
+    return journey_view(source.step_days(), source.daily(), source.preferences(), today=clock.today(), home=source.home())
 
 
 @router.get("/achievements")
