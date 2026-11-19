@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
+from . import geo
 from .common import downsample, mean, median_or_none, parse
 from .methods import method
 
@@ -60,7 +61,31 @@ def _eta(remaining: float, pace_per_day: float | None, today: date) -> str | Non
     return (today + timedelta(days=int(remaining / pace_per_day) + 1)).isoformat()
 
 
-def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], preferences: dict[str, Any], *, today: date) -> dict[str, Any]:
+GEO_LEVELS = (("city", "Around {name}", "city boundary"), ("state", "Around {name}", "state boundary"),
+              ("country", "Around {name}", "national boundary"))
+
+
+def geo_milestones(home: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """City → state → country perimeters, then the Earth, ordered by distance."""
+    items = []
+    for level, title, detail in GEO_LEVELS:
+        data = (home or {}).get("levels", {}).get(level)
+        if data and data.get("perimeter_m"):
+            items.append({"id": level, "name": title.format(name=data["name"]), "detail": detail, "distance_m": data["perimeter_m"]})
+    if home:
+        items.append({"id": "earth", "name": "Around the Earth", "detail": "WGS 84 equator", "distance_m": EARTH_CIRCUMFERENCE_M})
+    return sorted(items, key=lambda m: m["distance_m"])
+
+
+def landmarks_for(home: dict[str, Any] | None) -> tuple[dict[str, Any], ...]:
+    if not home:
+        return LANDMARKS
+    local = geo.city_ladder(home["lat"], home["lon"], home["name"])
+    return (LANDMARKS[0], *local, *LANDMARKS[-2:])  # a marathon, real cities from home, the Earth, the Moon
+
+
+def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], preferences: dict[str, Any], *, today: date,
+                 home: dict[str, Any] | None = None) -> dict[str, Any]:
     configured_start = preferences.get("journey_start_date")
     rows = sorted((d for d in step_days if d.get("steps") is not None and d["step_date"] <= today.isoformat()), key=lambda d: d["step_date"])
     start = configured_start or (rows[0]["step_date"] if rows else None)
@@ -72,7 +97,8 @@ def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], p
     total_m = 0.0
     measured_days = 0
     milestones = [{**m, "reached_on": None} for m in STEP_MILESTONES]
-    landmarks = [{**lm, "reached_on": None} for lm in LANDMARKS]
+    landmarks = [{**lm, "reached_on": None} for lm in landmarks_for(home)]
+    geo_steps = [{**m, "reached_on": None} for m in geo_milestones(home)]
     series: list[dict[str, Any]] = []
     best_day: dict[str, Any] | None = None
     for d in rows:
@@ -85,7 +111,7 @@ def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], p
         for m in milestones:
             if m["reached_on"] is None and total_steps >= m["steps"]:
                 m["reached_on"] = d["step_date"]
-        for lm in landmarks:
+        for lm in (*landmarks, *geo_steps):
             if lm["reached_on"] is None and total_m >= lm["distance_m"]:
                 lm["reached_on"] = d["step_date"]
         series.append({"date": d["step_date"], "steps": total_steps, "distance_m": round(total_m)})
@@ -106,6 +132,11 @@ def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], p
         next_landmark = {**next_landmark, "remaining_m": round(next_landmark["distance_m"] - total_m),
                          "eta": _eta(next_landmark["distance_m"] - total_m, meters_per_day, today)}
 
+    for m in geo_steps:
+        m["remaining_m"] = max(0, round(m["distance_m"] - total_m))
+        m["times"] = round(total_m / m["distance_m"], 3)
+        m["eta"] = _eta(m["remaining_m"], meters_per_day, today) if m["reached_on"] is None else None
+
     floor_rows = [m for m in daily if m.get("floors_up") is not None and (not start or m["metric_date"] >= start)]
     floors = sum(m["floors_up"] for m in floor_rows)
     climbed_m = floors * FLOOR_HEIGHT_M
@@ -121,6 +152,11 @@ def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], p
                   "circumference_m": EARTH_CIRCUMFERENCE_M, "laps": int(total_m // EARTH_CIRCUMFERENCE_M),
                   "lap_progress": round((total_m % EARTH_CIRCUMFERENCE_M) / EARTH_CIRCUMFERENCE_M, 5)},
         "milestones": milestones,
+        "home": {"name": home["name"], "lat": home["lat"], "lon": home["lon"], "country_code": home.get("country_code"),
+                 "levels": {k: v and {"name": v["name"], "perimeter_m": v["perimeter_m"]} for k, v in home["levels"].items()}}
+        if home else None,
+        "geo_milestones": geo_steps,
+        "next_geo_milestone": next((m for m in geo_steps if m["reached_on"] is None), None),
         "next_milestone": next_milestone,
         "landmarks": [lm for lm in landmarks if lm["reached_on"]],
         "next_landmark": next_landmark,
@@ -129,10 +165,20 @@ def journey_view(step_days: list[dict[str, Any]], daily: list[dict[str, Any]], p
         "everest": {"floors": round(floors), "meters": round(climbed_m), "everests": round(climbed_m / EVEREST_M, 3),
                     "progress": round((climbed_m % EVEREST_M) / EVEREST_M, 4), "days_with_floors": len(floor_rows)},
         "best_day": best_day,
-        "fun_facts": _fun_facts(total_steps, total_m, climbed_m, rows),
+        "fun_facts": _fun_facts(total_steps, total_m, climbed_m, rows) + _home_facts(geo_steps),
         "series": downsample(series, SERIES_POINTS),
         "methodology": method("expedition"),
     }
+
+
+def _home_facts(geo_steps: list[dict[str, Any]]) -> list[dict[str, str]]:
+    facts = []
+    for m in geo_steps:
+        if m["id"] == "earth" or not m["times"]:
+            continue
+        value = f"{m['times']:.1f}×" if m["times"] >= 1 else f"{m['times']:.0%}"
+        facts.append({"label": f"{m['name']} ({m['distance_m'] / 1000:,.0f} km {m['detail']})", "value": value})
+    return facts
 
 
 def _fun_facts(steps: int, meters: float, climbed_m: float, rows: list[dict[str, Any]]) -> list[dict[str, str]]:

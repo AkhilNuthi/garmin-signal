@@ -85,6 +85,20 @@ Every write endpoint returns **403** in demo mode.
 - `everest`: floors × 3 m against 8,848.86 m
 - `fun_facts`, `best_day` and a downsampled cumulative `series`
 
+## Home location
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/home` | Stored home location, with simplified city, state and country outlines (GeoJSON MultiPolygon) for the globe. `null` until one is set; always `null` in demo mode. |
+| `PUT` | `/api/home?mode=live` | Body `{"query": "Bengaluru"}`. Makes one OpenStreetMap Nominatim lookup (three requests, about 4 s) and stores the home point, perimeters and outlines. Returns 404 for unknown places and 502 for network errors. |
+| `DELETE` | `/api/home?mode=live` | Removes the home location. |
+
+When a home is set, `/api/journey` adds:
+- `home`
+- `geo_milestones`: city, state, country, then Earth, each with `distance_m`, `reached_on`, `remaining_m`, `times` and `eta`
+- `next_geo_milestone`
+- landmarks that are great-circle distances to real cities
+
 ## Derived metrics
 
 Every derived number carries a `methodology` object (`readiness.methodology`, `load.methodology`, `forecast.methodology`, `intensity_week.methodology`, `observations_methodology`, journey `methodology`, and `load_method.methodology` for training load):

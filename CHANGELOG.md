@@ -2,6 +2,25 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-11-20
+
+### Added
+- **Home city.** A one-time OpenStreetMap lookup in Settings stores your city, state and country boundaries locally (schema v4). Their perimeters become Expedition milestones, and the fun facts become local, for example "Around Bengaluru 4.7×".
+- **Landmarks from home.** "As far as…" names real cities from Natural Earth at great-circle distances from home, such as Bengaluru → Chennai or Bengaluru → Mumbai. In each distance band, the most prominent city on the map is chosen, not just the biggest.
+- **City suggestions.** The Settings city field suggests places as you type: every Indian town of 15,000+ people and larger cities worldwide (GeoNames, bundled, offline).
+- **Interactive globe.** A d3-geo orthographic Earth with real coastlines and your home outlines:
+  - Your walk is drawn as a great circle from home.
+  - The far side is hidden behind the horizon, and the camera flies along your route to the walker.
+  - Drag with inertia, use the arrow keys, or double-click to return. The night side is shaded.
+  - Reduced-motion settings are respected.
+
+### Changed
+- The home milestone track uses evenly spaced stations (Home → city → state → country → Earth) that fill segment by segment, so labels never overlap.
+
+### Fixed
+- The progress line no longer draws across the front of the globe past 50%, and laps beyond the first are shown.
+- On narrow screens, the hero's rocket icon was scaled up by the globe's mobile style.
+
 ## [0.3.0] - 2026-11-19
 
 ### Added

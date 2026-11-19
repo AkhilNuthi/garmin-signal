@@ -13,6 +13,7 @@ export const keys = {
   activities: (mode, params) => ['activities', mode, params],
   recovery: (mode, days) => ['recovery', mode, days],
   journey: mode => ['journey', mode],
+  home: mode => ['home', mode],
   achievements: mode => ['achievements', mode],
   results: mode => ['results', mode],
 }
@@ -41,6 +42,17 @@ export const useActivities = params =>
 export const useRecovery = days =>
   useModeQuery(mode => keys.recovery(mode, days), '/api/recovery', { days }, { placeholderData: keepPreviousData })
 export const useJourney = () => useModeQuery(keys.journey, '/api/journey')
+export const useHome = () => useModeQuery(keys.home, '/api/home')
+export const useLiveHome = () =>
+  useQuery({ queryKey: keys.home('live'), queryFn: ({ signal }) => request('/api/home', { signal, params: { mode: 'live' } }) })
+export const useCitySuggestions = query =>
+  useQuery({
+    queryKey: ['home', 'suggest', query],
+    queryFn: ({ signal }) => request('/api/home/suggest', { signal, params: { q: query } }),
+    enabled: query.trim().length >= 2,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  })
 export const useAchievements = () => useModeQuery(keys.achievements, '/api/achievements')
 export const useResults = () => useModeQuery(keys.results, '/api/results')
 
@@ -59,6 +71,10 @@ export const useSync = () => useLiveMutation(body => request('/api/sync', { meth
 export const useStepsBackfill = () => useLiveMutation(() => request('/api/sync/steps', { method: 'POST', body: {} }), ['settings', 'journey', 'today', 'achievements', 'journal'])
 export const useSavePreferences = () =>
   useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today'])
+export const useSaveHome = () =>
+  useLiveMutation(query => request('/api/home', { method: 'PUT', body: { query }, params: { mode: 'live' } }), ['home', 'journey', 'today'])
+export const useClearHome = () =>
+  useLiveMutation(() => request('/api/home', { method: 'DELETE', params: { mode: 'live' } }), ['home', 'journey', 'today'])
 export const useSaveJournal = () =>
   useLiveMutation(({ day, entry }) => request(`/api/journal/${day}`, { method: 'PUT', body: entry, params: { mode: 'live' } }), ['journal', 'today', 'achievements'])
 export const useDeleteJournal = () =>
