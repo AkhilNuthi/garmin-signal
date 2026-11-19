@@ -2,7 +2,7 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.3.0] - Unreleased
+## [0.3.0] - 2026-11-19
 
 ### Added
 - `docs/methodology/`: one page per derived metric covering the formula, inputs, sources, assumptions, limitations and the tests that pin it, plus `references.bib`.
