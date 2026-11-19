@@ -5,10 +5,22 @@ route template (FastAPI only reports the prefix of the router a route is defined
 """
 from fastapi import APIRouter
 
-from . import routes_activities, routes_home, routes_journal, routes_journey, routes_recovery, routes_sync, routes_system, routes_today, routes_training
+from . import (
+    routes_activities,
+    routes_export,
+    routes_home,
+    routes_journal,
+    routes_journey,
+    routes_predictions,
+    routes_recovery,
+    routes_sync,
+    routes_system,
+    routes_today,
+    routes_training,
+)
 
 ROUTERS: tuple[APIRouter, ...] = tuple(
     module.router for module in (
-        routes_system, routes_sync, routes_today, routes_journal, routes_training, routes_activities, routes_recovery, routes_journey, routes_home,
+        routes_system, routes_sync, routes_today, routes_journal, routes_training, routes_activities, routes_recovery, routes_journey, routes_home, routes_export, routes_predictions,
     )
 )
