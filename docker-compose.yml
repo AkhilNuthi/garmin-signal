@@ -4,13 +4,15 @@
 #      (copy backend/.env.example; only GARMIN_PERSONAL_API_KEY is required).
 #   2. docker compose up -d            -> pulls the published image
 #      docker compose up -d --build    -> builds from this source checkout instead
+#                                         (the build lives in docker-compose.override.yml,
+#                                          which Compose loads automatically when present)
 #   3. Open http://localhost:8000 (change SIGNAL_PORT in .env to use another port).
 #
+# This file works on its own in an empty folder; install/install.sh and install/install.ps1 use it that way.
 # Your data lives in the "garmin-data" volume and survives upgrades and container removal.
 services:
   garmin-signal:
     image: registry.gitlab.com/nuthi.bng43/garmin_dashboard:${SIGNAL_VERSION:-latest}
-    build: .
     restart: unless-stopped
     ports:
       - "127.0.0.1:${SIGNAL_PORT:-8000}:8000"
