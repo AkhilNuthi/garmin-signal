@@ -36,8 +36,8 @@ Every write endpoint returns **403** in demo mode.
 | Method and route | One-line description |
 | --- | --- |
 | `GET /api/health` | Reports that the backend is responding, with its version. |
-| `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range and per-stream sync state. |
-| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`; `null` clears a value. |
+| `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range, per-stream sync state and `forecasts` (`enabled`, `last_prediction_at`). |
+| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `forecasts_enabled`; `null` clears a value. |
 | `GET /api/logs?limit&level` | Recent redacted backend diagnostics, optionally filtered by severity. |
 | `POST /api/sync` | Incremental sync of activities, wellness and VO₂ max. Body `{full?: bool, days?: 7–730}`. **409** if a sync is already running, **502** on Garmin failures. |
 | `POST /api/sync/steps` | Backfills daily steps from `journey_start_date` (or body `start_date`). Skips chunks already stored. **400** if no start date is set. |
@@ -101,10 +101,13 @@ When a home is set, `/api/journey` adds:
 
 ## ML service hooks (v1)
 
+Routes marked *token* need `Authorization: Bearer <token>` and return 401 without it. The token is `ML_INGEST_TOKEN` when set; otherwise the app generates one on first start, keeps it in the database and writes it to `ml_ingest_token` next to the database (mode 0640) for the worker.
+
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
-| `POST` | `/api/v1/predictions` | Needs `Authorization: Bearer <ML_INGEST_TOKEN>`. Returns 503 when no token is configured and 401 when the token is wrong. |
+| `GET` | `/api/v1/ml/config` | *Token.* `{"enabled": bool}`: whether Forecasts is on in Settings. The worker polls it and idles while it is off. |
+| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | *Token.* Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
+| `POST` | `/api/v1/predictions` | *Token.* Stores a batch of forecasts. |
 | `GET` | `/api/v1/predictions?target=&since=` | Stored predictions. |
 
 `POST /api/v1/predictions` body:

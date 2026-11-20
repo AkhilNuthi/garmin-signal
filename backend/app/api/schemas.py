@@ -45,6 +45,7 @@ class PreferencesPatch(BaseModel):
     stride_length_cm: float | None = Field(default=None, ge=30, le=200)
     sync_daily_at: str | None = Field(default=None, pattern=r"^(off|([01]\d|2[0-3]):[0-5]\d)$")
     timezone: str | None = Field(default=None, max_length=64)
+    forecasts_enabled: bool | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -126,6 +127,11 @@ class ConnectRequest(BaseModel):
     api_key: str = Field(min_length=8, max_length=4096)
 
 
+class ForecastsStatus(BaseModel):
+    enabled: bool
+    last_prediction_at: str | None = None  # newest prediction stored by the worker (ISO 8601, UTC)
+
+
 class SettingsResponse(BaseModel):
     version: str
     live_configured: bool
@@ -140,3 +146,4 @@ class SettingsResponse(BaseModel):
     normalizer_version: int | None = None
     data_range: dict[str, str | None]
     sync: list[SyncStreamStatus]
+    forecasts: ForecastsStatus

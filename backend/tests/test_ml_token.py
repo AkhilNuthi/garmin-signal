@@ -1,4 +1,4 @@
-"""Zero-config ML worker: a generated token shared through a file."""
+"""Zero-config ML worker: a generated token shared through a file, and the Settings toggle it polls."""
 import os
 import stat
 
@@ -41,3 +41,24 @@ def test_token_file_holds_the_env_token_when_set(monkeypatch, isolated_db):
     monkeypatch.setenv("ML_INGEST_TOKEN", "from-env")
     assert settings_store.write_ml_token_file().read_text(encoding="utf-8").strip() == "from-env"
 
+
+def test_ml_config_needs_the_token_and_follows_the_preference(client):
+    assert client.get("/api/v1/ml/config").status_code == 401
+    assert client.get("/api/v1/ml/config", headers=bearer("wrong")).status_code == 401
+    headers = bearer(settings_store.ml_ingest_token())
+    assert client.get("/api/v1/ml/config", headers=headers).json() == {"enabled": False}
+    client.put("/api/preferences", json={"forecasts_enabled": True})
+    assert client.get("/api/v1/ml/config", headers=headers).json() == {"enabled": True}
+
+
+def test_settings_report_forecasts_status(client):
+    assert client.get("/api/settings").json()["forecasts"] == {"enabled": False, "last_prediction_at": None}
+    data = client.put("/api/preferences", json={"forecasts_enabled": True}).json()
+    assert data["forecasts"]["enabled"] is True
+    batch = {"model": "steps_eta", "model_version": "persistence@2026-11-19",
+             "predictions": [{"target": "steps", "target_date": "2026-11-20", "point": 9000}]}
+    client.post("/api/v1/predictions", json=batch, headers=bearer(settings_store.ml_ingest_token()))
+    stamp = client.get("/api/settings").json()["forecasts"]["last_prediction_at"]
+    assert stamp and stamp.endswith("Z") and "T" in stamp
+    assert client.put("/api/preferences", json={"forecasts_enabled": None}).json()["forecasts"]["enabled"] is False
+    assert "token" not in client.get("/api/settings").text

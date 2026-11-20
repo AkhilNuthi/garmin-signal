@@ -37,3 +37,15 @@ export function addDays(iso, days) {
   d.setUTCDate(d.getUTCDate() + Math.round(days))
   return d.toISOString().slice(0, 10)
 }
+
+const QUIET_AFTER_MS = 36 * 3600 * 1000
+
+/** One status line for the Settings toggle, from settings.forecasts ({ enabled, last_prediction_at }). */
+export function forecastsStatus(forecasts, now = Date.now()) {
+  if (!forecasts?.enabled) return { state: 'off', label: 'Off' }
+  const last = forecasts.last_prediction_at ? new Date(forecasts.last_prediction_at).getTime() : null
+  if (last == null) return { state: 'waiting', label: "On · the forecasting service hasn't reported yet" }
+  const hours = Math.round((now - last) / 3600_000)
+  if (now - last > QUIET_AFTER_MS) return { state: 'quiet', label: `On · no new forecast for ${Math.round(hours / 24)} days; is the garmin-signal-ml container running?` }
+  return { state: 'ok', label: hours < 1 ? 'On · last forecast just now' : `On · last forecast ${hours}h ago` }
+}

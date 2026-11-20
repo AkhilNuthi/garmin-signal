@@ -104,6 +104,10 @@ def write_ml_token_file() -> Path:
     return path
 
 
+def forecasts_enabled() -> bool:
+    return _preference("forecasts_enabled") is True
+
+
 # --- sync time and timezone ------------------------------------------------------------------
 
 def sync_daily_at() -> str:

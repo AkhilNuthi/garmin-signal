@@ -54,13 +54,17 @@ export const useCitySuggestions = query =>
     staleTime: Infinity,
     placeholderData: keepPreviousData,
   })
-/** Forecasts from the ML service exist only for your own data, never the demo athlete. */
+/**
+ * Forecasts from the ML service exist only for your own data, never the demo athlete, and only
+ * while Forecasts is on in Settings (the key includes the switch, so turning it off hides cached ones).
+ */
 export const usePredictions = () => {
   const { isDemo } = useMode()
+  const on = useSettings().data?.forecasts?.enabled === true && !isDemo
   return useQuery({
-    queryKey: keys.predictions,
+    queryKey: [...keys.predictions, on],
     queryFn: ({ signal }) => request('/api/v1/predictions', { signal }),
-    enabled: !isDemo,
+    enabled: on,
     staleTime: 10 * 60_000,
   })
 }

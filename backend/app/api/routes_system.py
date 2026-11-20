@@ -43,6 +43,7 @@ def settings() -> dict[str, Any]:
             "normalizer_version": prefs.get("normalizer_version"),
             "data_range": repository.data_range(db),
             "sync": sync,
+            "forecasts": {"enabled": settings_store.forecasts_enabled(), "last_prediction_at": repository.latest_prediction_at(db)},
         }
 
 
