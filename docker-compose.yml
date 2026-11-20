@@ -24,5 +24,32 @@ services:
     volumes:
       - garmin-data:/app/data
 
+  # Optional forecasting worker (separate repo: garmin-signal-ml). Start with:  docker compose --profile ml up -d
+  # Needs the same ML_INGEST_TOKEN in .env for both services.
+  garmin-signal-ml:
+    profiles: ["ml", "mlflow"]
+    image: registry.gitlab.com/nuthi.bng43/garmin-signal-ml:${SIGNAL_ML_VERSION:-latest}
+    restart: unless-stopped
+    depends_on: [garmin-signal]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SIGNAL_API_URL: http://garmin-signal:8000
+    volumes:
+      - garmin-ml:/data
+
+  # Optional MLflow UI over the worker's runs and registry:  docker compose --profile mlflow up -d  → http://localhost:5000
+  # Pinned to the worker's MLflow version so both read the same database schema.
+  mlflow:
+    profiles: ["mlflow"]
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    command: mlflow server --backend-store-uri sqlite:////data/mlflow.db --host 0.0.0.0 --port 5000
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - garmin-ml:/data
+
 volumes:
   garmin-data:
+  garmin-ml:
