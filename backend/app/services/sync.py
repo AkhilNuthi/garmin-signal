@@ -8,13 +8,14 @@
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from .. import repository
@@ -38,6 +39,45 @@ class BackfillNotConfigured(ValueError):
 
 
 _lock = threading.Lock()
+
+
+class SyncProgress:
+    """What the running (or last) sync is doing, for the progress bar. Thread-safe snapshots."""
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._state: dict[str, Any] = {"running": False, "stages": [], "error": None, "result": None,
+                                       "started_at": None, "finished_at": None}
+
+    def begin(self) -> None:
+        with self._guard:
+            self._state = {"running": True, "stages": [], "error": None, "result": None,
+                           "started_at": _now_iso(), "finished_at": None}
+
+    def plan(self, stage: str, total: int) -> None:
+        with self._guard:
+            self._state["stages"] = [s for s in self._state["stages"] if s["name"] != stage] + [{"name": stage, "done": 0, "total": total}]
+
+    def tick(self, stage: str) -> None:
+        with self._guard:
+            for s in self._state["stages"]:
+                if s["name"] == stage:
+                    s["done"] = min(s["done"] + 1, s["total"])
+
+    def finish(self, *, result: dict[str, Any] | None = None, error: str | None = None) -> None:
+        with self._guard:
+            self._state.update(running=False, result=result, error=error, finished_at=_now_iso())
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._guard:
+            return {**self._state, "stages": [dict(s) for s in self._state["stages"]]}
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+progress = SyncProgress()
 
 
 @dataclass
@@ -78,10 +118,14 @@ def _guarded(fn: Callable[..., Any]) -> Callable[..., Any]:
 def run_sync(client: GarminClient, *, today: date, full: bool = False, days: int = DEFAULT_DAYS) -> dict[str, Any]:
     with connection() as db:
         state = repository.get_sync_state(db)
+    starts = {stream: _window(state.get(stream), full=full, days=days, today=today) for stream in STREAMS}
+    progress.plan("activities", 1)
+    for stream in ("wellness", "vo2max"):
+        progress.plan(stream, len(list(iter_chunks(starts[stream], today))))
     reports = [
-        _sync_activities(client, _window(state.get("activities"), full=full, days=days, today=today), today),
-        _sync_wellness(client, _window(state.get("wellness"), full=full, days=days, today=today), today),
-        _sync_vo2max(client, _window(state.get("vo2max"), full=full, days=days, today=today), today),
+        _sync_activities(client, starts["activities"], today),
+        _sync_wellness(client, starts["wellness"], today),
+        _sync_vo2max(client, starts["vo2max"], today),
     ]
     by_stream = {r.stream: r for r in reports}
     logger.info("Garmin sync completed", extra={"activities": by_stream["activities"].rows, "daily_records": by_stream["wellness"].rows})
@@ -99,6 +143,7 @@ def _sync_activities(client: GarminClient, start: date, today: date) -> StreamRe
     with connection() as db:
         report.rows = repository.upsert_activities(db, rows)
         repository.record_sync(db, "activities", synced_through=today.isoformat(), rows=report.rows)
+    progress.tick("activities")
     return report
 
 
@@ -124,6 +169,7 @@ def _sync_wellness(client: GarminClient, start: date, today: date) -> StreamRepo
                 repository.upsert_daily(db, day, payloads)
             repository.record_sync(db, "wellness", synced_through=chunk_end.isoformat(), rows=len(per_day))
         days_written.update(per_day)
+        progress.tick("wellness")
     report.rows = len(days_written)
     return report
 
@@ -139,6 +185,7 @@ def _sync_vo2max(client: GarminClient, start: date, today: date) -> StreamReport
                     repository.upsert_daily(db, day, {"vo2max": payload})
                 repository.record_sync(db, "vo2max", synced_through=chunk_end.isoformat(), rows=len(grouped))
             report.rows += len(grouped)
+            progress.tick("vo2max")
     except GarminApiError as exc:
         report.error = str(exc)
         if exc.status_code == 404:
@@ -166,10 +213,13 @@ def run_steps_backfill(client: GarminClient, *, today: date, start: date | None 
         known = repository.step_dates(db, start.isoformat(), today.isoformat())
     fresh_after = today - timedelta(days=OVERLAP_DAYS)
     fetched = skipped = written = 0
-    for chunk_start, chunk_end in iter_chunks(start, today):
+    chunks = list(iter_chunks(start, today))
+    progress.plan(STEPS_STREAM, len(chunks))
+    for chunk_start, chunk_end in chunks:
         span = [(chunk_start + timedelta(days=n)).isoformat() for n in range((chunk_end - chunk_start).days + 1)]
         if chunk_end < fresh_after and all(day in known for day in span):
             skipped += 1
+            progress.tick(STEPS_STREAM)
             continue
         if fetched:
             (sleep or time.sleep)(pause)  # be gentle with an undocumented rate limit
@@ -178,6 +228,7 @@ def run_steps_backfill(client: GarminClient, *, today: date, start: date | None 
             written += repository.upsert_step_days(db, rows, "steps_stats")
             repository.record_sync(db, STEPS_STREAM, synced_through=chunk_end.isoformat(), rows=len(rows))
         fetched += 1
+        progress.tick(STEPS_STREAM)
         logger.info("steps chunk synced", extra={"stream": STEPS_STREAM, "chunk_from": chunk_start.isoformat(), "chunk_to": chunk_end.isoformat(), "rows": len(rows)})
     with connection() as db:
         coverage = len(repository.step_dates(db, start.isoformat(), today.isoformat()))
@@ -185,3 +236,28 @@ def run_steps_backfill(client: GarminClient, *, today: date, start: date | None 
         "from": start.isoformat(), "to": today.isoformat(), "chunks_fetched": fetched, "chunks_skipped": skipped,
         "days_written": written, "coverage_days": coverage, "total_days": (today - start).days + 1,
     }
+
+
+def start_background(client: GarminClient, *, today: date, full: bool, days: int, steps: bool) -> None:
+    """Run a sync (then, if asked and configured, the step backfill) on a thread; follow it via ``progress``.
+
+    Raises SyncInProgress when one is already running.
+    """
+    if _lock.locked() or progress.snapshot()["running"]:
+        raise SyncInProgress("A Garmin sync is already running. Try again when it finishes.")
+    progress.begin()
+
+    def job() -> None:
+        try:
+            result: dict[str, Any] = {"sync": run_sync(client, today=today, full=full, days=days)}
+            if steps:
+                with contextlib.suppress(BackfillNotConfigured):
+                    result["steps"] = run_steps_backfill(client, today=today)
+            progress.finish(result=result)
+        except (GarminApiError, SyncInProgress) as exc:
+            progress.finish(error=str(exc))
+        except Exception as exc:  # never leave the bar spinning forever
+            logger.exception("background sync crashed")
+            progress.finish(error=f"Sync stopped unexpectedly ({type(exc).__name__}). Details are in the app log.")
+
+    threading.Thread(target=job, name="garmin-sync", daemon=True).start()

@@ -10,7 +10,7 @@ from typing import Any
 
 import requests
 
-from . import config
+from . import config, settings_store
 from .observability import logger
 
 RETRYABLE_STATUS = {429, 502, 503, 504}
@@ -36,7 +36,7 @@ def iter_chunks(start: date, end: date, days: int = CHUNK_DAYS) -> Iterator[tupl
 
 class GarminClient:
     def __init__(self, api_key: str | None = None, base_url: str | None = None, sleep: Callable[[float], None] = time.sleep):
-        self.api_key = (api_key if api_key is not None else config.garmin_api_key()).strip()
+        self.api_key = (api_key if api_key is not None else settings_store.garmin_api_key()).strip()
         self.base_url = (base_url or config.garmin_api_base()).rstrip("/")
         self._token: str | None = None
         self._expires_at = 0
@@ -55,7 +55,7 @@ class GarminClient:
 
     def access_token(self, force_refresh: bool = False) -> str:
         if not self.api_key:
-            raise GarminApiError("Add GARMIN_PERSONAL_API_KEY to backend/.env to connect Garmin.")
+            raise GarminApiError("Connect your Garmin account in Settings first.")
         if not force_refresh and self._token and self._expires_at > time.time() + 1800:
             return self._token
         try:
@@ -168,7 +168,7 @@ def _safe_response_error(exc: requests.RequestException, prefix: str) -> str:
         return f"{prefix} could not connect to Garmin (DNS, TLS, proxy, or network error). Check internet access and try again."
     code = f" (HTTP {response.status_code})" if response is not None else ""
     if response is not None and response.status_code == 401 and prefix == "Token exchange failed":
-        return "Garmin rejected the Personal API key (HTTP 401). Check that the key is complete, active, and created while signed in to the Garmin Connect account you want to sync. Replace it in backend/.env if needed, then restart the API."
+        return "Garmin rejected the Personal API key (HTTP 401). Check that the key is complete, active, and created while signed in to the Garmin Connect account you want to sync. Create a new key in Garmin Connect and enter it again in Settings."
     if response is not None and response.status_code == 429:
         return f"{prefix}{code}: Garmin is rate limiting requests. Wait a few minutes and try again."
     return f"{prefix}{code}. Check Garmin Connect access and try again."

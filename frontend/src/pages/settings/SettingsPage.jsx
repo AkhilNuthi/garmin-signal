@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { CheckCircle2, Database, Footprints, KeyRound, LockKeyhole, MapPin, Palette, RefreshCw, TriangleAlert, X } from 'lucide-react'
-import { useCitySuggestions, useClearHome, useLiveHome, useSaveHome, useSavePreferences, useSettings, useStepsBackfill, useSync } from '../../api/hooks.js'
+import { CheckCircle2, Clock, Database, Footprints, KeyRound, LockKeyhole, MapPin, Palette, RefreshCw, TriangleAlert, Unplug, X } from 'lucide-react'
+import { useCitySuggestions, useClearHome, useConnect, useDisconnect, useLiveHome, useSaveHome, useSavePreferences, useSettings, useStepsBackfill, useSync } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useTheme } from '../../app/providers/ThemeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
 import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented, Skeleton, inputClass } from '../../components/ui/index.jsx'
 import { todayISO } from '../../lib/dates.js'
+import { browserTimezone, timezoneOptions } from '../../lib/timezones.js'
 import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/format.js'
+import { ForecastsCard } from './ForecastsCard.jsx'
 import page from '../page.module.css'
+import BackupCard from './BackupCard.jsx'
+import { PasswordCard } from './PasswordCard.jsx'
 import styles from './settings.module.css'
 
 const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', steps: 'Lifetime steps' }
@@ -34,12 +38,16 @@ export default function SettingsPage() {
           <div className={page.stackLg}>
             <ConnectionCard settings={settings.data} />
             <SyncCard settings={settings.data} />
+            <ScheduleCard settings={settings.data} />
           </div>
           <div className={page.stackLg}>
             <ExpeditionCard settings={settings.data} />
             <HomeCard live={settings.data.live_configured} />
             <AppearanceCard />
+            <ForecastsCard settings={settings.data} />
             <PrivacyCard settings={settings.data} />
+            <BackupCard />
+            <PasswordCard />
           </div>
         </div>
       )}
@@ -48,21 +56,85 @@ export default function SettingsPage() {
 }
 
 function ConnectionCard({ settings }) {
+  const connect = useConnect()
+  const disconnect = useDisconnect()
+  const { notify } = useToast()
+  const [key, setKey] = useState('')
+  const fromEnv = settings.key_source === 'env'
+  const submit = event => {
+    event.preventDefault()
+    connect.mutate(key.trim(), {
+      onSuccess: () => { setKey(''); notify('Garmin connected') },
+      onError: e => notify(e.message, 'error'),
+    })
+  }
   return (
-    <Card>
+    <Card id="connection">
       <CardHeader kicker="Garmin Connect" title="Connection" actions={settings.live_configured
-        ? <Pill tone="good" dot="var(--status-good)"><CheckCircle2 size={11} /> Key configured</Pill>
+        ? <Pill tone="good" dot="var(--status-good)"><CheckCircle2 size={11} /> Connected</Pill>
         : <Pill dot="var(--status-warning)"><TriangleAlert size={11} /> Not connected</Pill>} />
-      {settings.live_configured ? (
-        <p className={page.small}>Your Personal API key lives only in <code>backend/.env</code>. Signal exchanges it for short-lived tokens on the backend; it never reaches this page.</p>
+      {fromEnv ? (
+        <p className={page.small}>Your Personal API key is set by <code>GARMIN_PERSONAL_API_KEY</code> in the environment, so it can only be changed there.</p>
       ) : (
-        <ol className={styles.steps}>
-          <li>Create a Personal API key in Garmin Connect (web).</li>
-          <li>Copy <code>backend/.env.example</code> to <code>backend/.env</code> and set <code>GARMIN_PERSONAL_API_KEY</code>.</li>
-          <li>Restart the API, then press <b>Sync</b>. Garmin shows the key only once — store it safely.</li>
-        </ol>
+        <form className={page.stackLg} onSubmit={submit}>
+          <p className={page.small}>{settings.live_configured
+            ? "Your Personal API key is stored only in Signal's local database and is never shown again. Paste a new key to replace it."
+            : 'Paste the Personal API key you created in Garmin Connect. It is checked with Garmin before it is saved.'}</p>
+          <div className={styles.homeForm}>
+            <Field label={settings.live_configured ? 'Replace key' : 'Personal API key'}>
+              <input className={inputClass} type="password" value={key} minLength={8} autoComplete="off" spellCheck={false}
+                placeholder="Paste your key" onChange={e => setKey(e.target.value)} />
+            </Field>
+            <Button type="submit" variant="primary" icon={KeyRound} disabled={connect.isPending || key.trim().length < 8}>
+              {connect.isPending ? 'Checking…' : settings.live_configured ? 'Replace' : 'Connect'}
+            </Button>
+            {settings.live_configured && <Button variant="ghost" icon={Unplug} disabled={disconnect.isPending}
+              onClick={() => disconnect.mutate(undefined, { onSuccess: () => notify('Garmin disconnected. Your synced data is kept.') })}>Disconnect</Button>}
+          </div>
+        </form>
       )}
-      <p className={page.note} style={{ marginTop: 12 }}><KeyRound size={14} /> Optional: set <code>APP_TIMEZONE</code> (e.g. <code>Asia/Kolkata</code>) so "today" matches your watch when running in Docker.</p>
+    </Card>
+  )
+}
+
+function ScheduleCard({ settings }) {
+  const save = useSavePreferences()
+  const { notify } = useToast()
+  const off = settings.sync_daily_at === 'off'
+  const [syncAt, setSyncAt] = useState(off ? '06:00' : settings.sync_daily_at)
+  const [enabled, setEnabled] = useState(!off)
+  const [timezone, setTimezone] = useState(settings.timezone || browserTimezone())
+  const { locked } = settings
+  const submit = event => {
+    event.preventDefault()
+    const patch = {}
+    if (!locked.sync_daily_at) patch.sync_daily_at = enabled ? syncAt : 'off'
+    if (!locked.timezone) patch.timezone = timezone || null
+    save.mutate(patch, { onSuccess: () => notify('Schedule saved'), onError: e => notify(e.message, 'error') })
+  }
+  return (
+    <Card id="schedule">
+      <CardHeader kicker="Sync" title="Schedule & timezone" actions={<Clock size={16} />} />
+      <form className={page.stackLg} onSubmit={submit}>
+        <div className={styles.formRow}>
+          <Field label="Daily sync">
+            <div className={page.row}>
+              <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} disabled={locked.sync_daily_at} aria-label="Sync automatically every day" />
+              <input className={inputClass} type="time" value={syncAt} onChange={e => setSyncAt(e.target.value)} disabled={!enabled || locked.sync_daily_at} required />
+            </div>
+          </Field>
+          <Field label="Timezone">
+            <select className={inputClass} value={timezone} onChange={e => setTimezone(e.target.value)} disabled={locked.timezone}>
+              {timezoneOptions(timezone).map(tz => <option key={tz} value={tz}>{tz.replaceAll('_', ' ')}</option>)}
+            </select>
+          </Field>
+        </div>
+        <div className={page.row}>
+          <Button type="submit" variant="primary" disabled={save.isPending || (locked.sync_daily_at && locked.timezone)}>{save.isPending ? 'Saving…' : 'Save'}</Button>
+        </div>
+        <p className={page.note}>The timezone decides what "today" is, so match it to your watch. Automatic syncs only run while Signal is running.
+          {(locked.sync_daily_at || locked.timezone) && ' Greyed-out values are set by environment variables (SYNC_DAILY_AT, APP_TIMEZONE).'}</p>
+      </form>
     </Card>
   )
 }
@@ -229,10 +301,10 @@ function PrivacyCard({ settings }) {
     <Card>
       <CardHeader kicker="Data & privacy" title="Where your data lives" actions={<LockKeyhole size={16} />} />
       <ul className={page.list}>
-        <li><Database size={15} /><span style={{ flex: 1 }}>Local SQLite database</span><span className={page.muted}>backend/data</span></li>
+        <li><Database size={15} /><span style={{ flex: 1 }}>Local SQLite database</span><span className={page.muted}>on this computer</span></li>
         <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Data range</span>
           <span className={page.muted}>{settings.data_range.first ? `${formatDate(settings.data_range.first, { month: 'short', year: 'numeric' })} – ${formatDate(settings.data_range.last, { month: 'short', year: 'numeric' })}` : 'empty'}</span></li>
-        <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Automatic backups before upgrades</span><span className={page.muted}>backend/data/backups</span></li>
+        <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Automatic backups before upgrades</span><span className={page.muted}>kept automatically</span></li>
         <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Schema · normalizer</span><span className={page.muted}>v{settings.schema_version} · v{settings.normalizer_version ?? '—'}</span></li>
       </ul>
       <p className={page.note} style={{ marginTop: 10 }}>Owner names, profile IDs and device IDs are stripped from stored Garmin payloads. GPS coordinates stay in the local database and are never returned by the API. Signal v{settings.version}.</p>

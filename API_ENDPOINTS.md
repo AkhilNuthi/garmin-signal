@@ -36,9 +36,12 @@ Every write endpoint returns **403** in demo mode.
 | Method and route | One-line description |
 | --- | --- |
 | `GET /api/health` | Reports that the backend is responding, with its version. |
-| `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range and per-stream sync state. |
-| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`; `null` clears a value. |
+| `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range, per-stream sync state and `forecasts` (`enabled`, `last_prediction_at`). |
+| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`, `forecasts_enabled`; `null` clears a value. |
 | `GET /api/logs?limit&level` | Recent redacted backend diagnostics, optionally filtered by severity. |
+| `GET /api/updates` | `{current, latest, available, url, checked_at, error}`. Asks GitLab (`nuthi.bng43/garmin_dashboard` releases, falling back to `vX.Y.Z` tags) with a plain GET and `User-Agent: garmin-signal/<version>`; cached 12 h (15 min after a failure), 5 s timeout. Network problems give `available: false` and a short `error`, never a 500. Off when the `check_updates` preference is `false` or `SIGNAL_UPDATE_CHECK=off` (the environment wins); then no request is made. |
+| `GET /api/backup` | Downloads a consistent snapshot of the database as `garmin-signal-backup-YYYY-MM-DD.sqlite3`. The `secrets` table (Garmin key) is emptied in the copy. |
+| `POST /api/restore` | Body: the backup file as raw bytes (`application/octet-stream`, ≤ 512 MB, else **413**). Validates it (**400** for junk, damaged files or backups from a newer Signal), keeps a safety copy of the current database in `backups/`, keeps the current Garmin key, swaps the file and migrates it. **409** while a sync runs. Returns `{schema_version, restored_from_version, data_range, safety_copy}`. |
 | `POST /api/sync` | Incremental sync of activities, wellness and VO₂ max. Body `{full?: bool, days?: 7–730}`. **409** if a sync is already running, **502** on Garmin failures. |
 | `POST /api/sync/steps` | Backfills daily steps from `journey_start_date` (or body `start_date`). Skips chunks already stored. **400** if no start date is set. |
 | `GET /api/sync/status` | Per-stream sync state and the stored data range. |
@@ -99,12 +102,36 @@ When a home is set, `/api/journey` adds:
 - `next_geo_milestone`
 - landmarks that are great-circle distances to real cities
 
-## ML service hooks (v1)
+## Local password (optional)
+
+Off by default. Once a password is set, every `/api/*` request needs a session cookie, otherwise it returns **401** `{"detail": "Sign in to continue."}`. Exceptions:
+- `GET /api/health`, `GET /api/auth/status` and `POST /api/auth/login` stay open.
+- `/api/v1/*` also accepts `Authorization: Bearer <ML_INGEST_TOKEN>`, so the forecasting worker keeps working. The token opens nothing outside `/api/v1`.
+- The frontend's static files are always served; the app shows a lock screen.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
-| `POST` | `/api/v1/predictions` | Needs `Authorization: Bearer <ML_INGEST_TOKEN>`. Returns 503 when no token is configured and 401 when the token is wrong. |
+| `GET` | `/api/auth/status` | `{enabled, authenticated}`. `authenticated` is `true` when no password is set or this browser is signed in. |
+| `POST` | `/api/auth/login` | Body `{"password": "…"}`. Sets the session cookie. **401** for a wrong password, **409** when no password is set, **429** with `Retry-After` while locked out. |
+| `POST` | `/api/auth/logout` | Clears the session cookie. |
+| `PUT` | `/api/auth/password` | Body `{"current_password"?: "…", "new_password": "…"}` (at least 8 characters). Sets or changes the password; `current_password` is required once one is set (**403** if wrong). Signs out every other browser and returns a fresh cookie to this one. |
+| `DELETE` | `/api/auth/password` | Body `{"current_password": "…"}`. Turns the password off (**403** if wrong). |
+
+- The password is stored as a salted scrypt hash in the local `secrets` table.
+- The session cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days. It is HMAC-signed with a random key kept in the database, so restarts keep you signed in.
+- After 5 wrong passwords in a row, sign-in is locked for 30 seconds, then 60, 120 and so on, up to an hour. A correct password resets the counter.
+- **Forgotten password:** start the app once with `SIGNAL_RESET_PASSWORD=1` (in `.env`, or `docker compose run -e SIGNAL_RESET_PASSWORD=1 …`). This removes the password and logs a warning. Remove the variable again afterwards, otherwise every restart turns the password off.
+
+## ML service hooks (v1)
+
+Routes marked *token* need `Authorization: Bearer <token>` and return 401 without it. The token is `ML_INGEST_TOKEN` when set; otherwise the app generates one on first start, keeps it in the database and writes it to `ml_ingest_token` next to the database (mode 0640) for the worker.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/ml/config` | *Token.* `{"enabled": bool}`: whether Forecasts is on in Settings. The worker polls it and idles while it is off. |
+| `GET` | `/api/v1/journey` | *Token.* The live expedition view (same body as `/api/journey?mode=live`), so the worker can read it while the app password is on. |
+| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | *Token.* Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
+| `POST` | `/api/v1/predictions` | *Token.* Stores a batch of forecasts. |
 | `GET` | `/api/v1/predictions?target=&since=` | Stored predictions. |
 
 `POST /api/v1/predictions` body:

@@ -26,16 +26,28 @@ def test_daily_time_defaults_to_six_and_can_be_turned_off(monkeypatch):
     assert scheduler.daily_time() == time(21, 15)
 
 
-@pytest.mark.parametrize("key,at", [("", "06:00"), ("secret", "off"), ("secret", "6 am")])
-def test_scheduler_stays_off_without_key_when_disabled_or_misconfigured(monkeypatch, key, at):
-    monkeypatch.setenv("GARMIN_PERSONAL_API_KEY", key)
-    monkeypatch.setenv("SYNC_DAILY_AT", at)
-    assert scheduler.start() is None
+def test_daily_time_falls_back_to_the_app_setting(monkeypatch):
+    from app import repository
+    from app.database import connection
+    monkeypatch.delenv("SYNC_DAILY_AT", raising=False)
+    with connection() as db:
+        repository.set_preference(db, "sync_daily_at", "19:45")
+    assert scheduler.daily_time() == time(19, 45)
+    monkeypatch.setenv("SYNC_DAILY_AT", "off")  # the environment wins
+    assert scheduler.daily_time() is None
+
+
+def test_scheduled_sync_is_skipped_without_a_key(monkeypatch):
+    def fail(*args, **kwargs):
+        raise AssertionError("must not sync without a key")
+    monkeypatch.setattr(scheduler.sync_service, "run_sync", fail)
+    scheduler.sync_once()
 
 
 def test_scheduled_sync_swallows_a_sync_already_running(monkeypatch):
     def busy(*args, **kwargs):
         raise scheduler.sync_service.SyncInProgress("busy")
     monkeypatch.setattr(scheduler.sync_service, "run_sync", busy)
+    monkeypatch.setenv("GARMIN_PERSONAL_API_KEY", "secret")
     monkeypatch.setattr(scheduler, "GarminClient", lambda: None)
     scheduler.sync_once()  # must not raise: a manual sync simply wins

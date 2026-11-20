@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, illnessLevel, latestByTarget, servedBy, skillPercent } from './predictions.js'
+import { addDays, forecastsStatus, illnessLevel, latestByTarget, servedBy, skillPercent } from './predictions.js'
 
 describe('predictions helpers', () => {
   it('tells baselines from models', () => {
@@ -26,5 +26,13 @@ describe('predictions helpers', () => {
   it('maps illness scores to levels and adds days to dates', () => {
     expect([illnessLevel(1.06), illnessLevel(1.5), illnessLevel(3)]).toEqual(['normal', 'watch', 'alert'])
     expect(addDays('2026-11-20', 577)).toBe('2028-06-19')
+  })
+
+  it('describes the forecasts setting', () => {
+    const now = Date.parse('2026-11-20T12:00:00Z')
+    expect(forecastsStatus({ enabled: false }, now).state).toBe('off')
+    expect(forecastsStatus({ enabled: true, last_prediction_at: null }, now).state).toBe('waiting')
+    expect(forecastsStatus({ enabled: true, last_prediction_at: '2026-11-20T06:30:00Z' }, now)).toEqual({ state: 'ok', label: 'On · last forecast 6h ago' })
+    expect(forecastsStatus({ enabled: true, last_prediction_at: '2026-11-17T06:30:00Z' }, now).state).toBe('quiet')
   })
 })

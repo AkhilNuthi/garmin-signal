@@ -2,15 +2,21 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
-from .. import config, repository
+from .. import config, repository, scheduler, settings_store
 from ..database import connection
+from ..garmin import GarminApiError, GarminClient
 from ..migrations import schema_version
-from ..observability import recent_logs
-from .schemas import PreferencesPatch, SettingsResponse
+from ..observability import logger, recent_logs
+from .schemas import ConnectRequest, PreferencesPatch, SettingsResponse
 
 router = APIRouter(prefix="/api", tags=["system"])
+
+
+def _client(api_key: str) -> GarminClient:
+    # Indirection so tests can substitute a fake client.
+    return GarminClient(api_key=api_key)
 
 
 @router.get("/health")
@@ -25,7 +31,12 @@ def settings() -> dict[str, Any]:
         sync = sorted(repository.get_sync_state(db).values(), key=lambda s: s["stream"])
         return {
             "version": config.APP_VERSION,
-            "live_configured": bool(config.garmin_api_key()),
+            "live_configured": bool(settings_store.garmin_api_key()),
+            "key_source": settings_store.garmin_key_source(),
+            "sync_daily_at": settings_store.sync_daily_at(),
+            "timezone": settings_store.app_timezone(),
+            "check_updates": settings_store.check_updates(),
+            "locked": settings_store.locked(),
             "garmin_10k_minutes": prefs.get("garmin_10k_minutes"),
             "journey_start_date": prefs.get("journey_start_date"),
             "stride_length_cm": prefs.get("stride_length_cm"),
@@ -33,6 +44,7 @@ def settings() -> dict[str, Any]:
             "normalizer_version": prefs.get("normalizer_version"),
             "data_range": repository.data_range(db),
             "sync": sync,
+            "forecasts": {"enabled": settings_store.forecasts_enabled(), "last_prediction_at": repository.latest_prediction_at(db)},
         }
 
 
@@ -42,6 +54,33 @@ def save_preferences(payload: PreferencesPatch) -> dict[str, Any]:
         for key in payload.model_fields_set:
             value = getattr(payload, key)
             repository.set_preference(db, key, value.isoformat() if hasattr(value, "isoformat") else value)
+    if payload.model_fields_set & {"sync_daily_at", "timezone"}:
+        scheduler.reschedule()
+    return settings()
+
+
+@router.put("/connection", response_model=SettingsResponse)
+def connect(payload: ConnectRequest) -> dict[str, Any]:
+    """Check the Personal API key with Garmin, then store it locally. It is never returned."""
+    if settings_store.locked()["garmin_key"]:
+        raise HTTPException(status_code=409, detail="The Garmin key is set by GARMIN_PERSONAL_API_KEY in the environment; change it there.")
+    try:
+        _client(payload.api_key.strip()).access_token(force_refresh=True)
+    except GarminApiError as exc:
+        logger.warning("Garmin key check failed", extra={"status_code": exc.status_code})
+        status = 400 if exc.status_code in (400, 401, 403) else 502
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    with connection() as db:
+        settings_store.save_garmin_api_key(db, payload.api_key)
+    logger.info("Garmin key saved from the app")
+    return settings()
+
+
+@router.delete("/connection", response_model=SettingsResponse)
+def disconnect() -> dict[str, Any]:
+    """Forget the key entered in the app. Synced data stays."""
+    with connection() as db:
+        settings_store.clear_garmin_api_key(db)
     return settings()
 
 

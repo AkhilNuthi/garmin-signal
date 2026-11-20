@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useRef } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, LockKeyhole, Monitor, Moon, RefreshCw, Settings2, Sparkles, Sun } from 'lucide-react'
 import { useSettings, useSync } from '../api/hooks.js'
 import { formatTimeAgo } from '../lib/format.js'
@@ -8,6 +8,7 @@ import { useMode } from './providers/ModeProvider.jsx'
 import { useTheme } from './providers/ThemeProvider.jsx'
 import { useToast } from './providers/ToastProvider.jsx'
 import { NAV_ITEMS } from './routes.jsx'
+import { UpdateBanner } from './UpdateBanner.jsx'
 import styles from './Layout.module.css'
 
 const THEME_CYCLE = { light: 'dark', dark: 'system', system: 'light' }
@@ -15,12 +16,16 @@ const THEME_ICON = { light: Sun, dark: Moon, system: Monitor }
 
 export function Layout() {
   const location = useLocation()
-  const { ready } = useMode()
+  const { ready, explicit } = useMode()
+  const settings = useSettings()
   const current = NAV_ITEMS.find(item => location.pathname.startsWith(item.path)) ?? NAV_ITEMS.at(-1)
   useKeyboardNavigation()
   useEffect(() => {
     document.title = `${current.label} · Garmin Signal`
   }, [current.label])
+
+  // First visit with nothing connected and no choice made yet: start with onboarding.
+  if (settings.data && !settings.data.live_configured && !explicit) return <Navigate to="/welcome" replace />
 
   return (
     <div className={styles.shell}>
@@ -42,6 +47,7 @@ export function Layout() {
       <div className={styles.main}>
         <TopBar title={current.label} />
         <DemoBanner />
+        <UpdateBanner />
         <main className={styles.content} id="main">
           <ErrorBoundary key={location.pathname}>
             <Suspense fallback={<Skeleton height={420} />}>
@@ -96,7 +102,7 @@ function TopBar({ title }) {
 
   const runSync = () => {
     if (!configured) {
-      navigate('/settings')
+      navigate('/welcome')
       return
     }
     sync.mutate({}, {
@@ -139,7 +145,7 @@ function DemoBanner() {
     <div className={styles.banner}>
       <Sparkles size={15} aria-hidden="true" />
       <span><b>Demo athlete</b> — synthetic data. Your Garmin account is never touched here.</span>
-      <button type="button" onClick={() => (configured ? setMode('live') : navigate('/settings'))}>
+      <button type="button" onClick={() => (configured ? setMode('live') : navigate('/welcome'))}>
         {configured ? 'Switch to my data' : 'Connect your Garmin'} →
       </button>
     </div>

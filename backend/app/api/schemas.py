@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
@@ -18,6 +19,10 @@ Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_
 class SyncRequest(BaseModel):
     days: int = Field(default=90, ge=7, le=730)
     full: bool = False
+
+
+class BackgroundSyncRequest(SyncRequest):
+    steps: bool = Field(default=False, description="Also build the lifetime step history when a start date is set")
 
 
 class StepsBackfillRequest(BaseModel):
@@ -42,6 +47,20 @@ class PreferencesPatch(BaseModel):
     garmin_10k_minutes: float | None = Field(default=None, gt=0, le=600)
     journey_start_date: date | None = None
     stride_length_cm: float | None = Field(default=None, ge=30, le=200)
+    sync_daily_at: str | None = Field(default=None, pattern=r"^(off|([01]\d|2[0-3]):[0-5]\d)$")
+    timezone: str | None = Field(default=None, max_length=64)
+    check_updates: bool | None = None
+    forecasts_enabled: bool | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def known_timezone(cls, value: str | None) -> str | None:
+        if value is not None:
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError(f"Unknown timezone: {value}") from exc
+        return value
 
     @field_validator("journey_start_date")
     @classmethod
@@ -109,9 +128,23 @@ class SyncStreamStatus(BaseModel):
     last_rows: int | None = None
 
 
+class ConnectRequest(BaseModel):
+    api_key: str = Field(min_length=8, max_length=4096)
+
+
+class ForecastsStatus(BaseModel):
+    enabled: bool
+    last_prediction_at: str | None = None  # newest prediction stored by the worker (ISO 8601, UTC)
+
+
 class SettingsResponse(BaseModel):
     version: str
     live_configured: bool
+    key_source: str | None = None
+    sync_daily_at: str
+    timezone: str
+    check_updates: bool = True
+    locked: dict[str, bool]
     garmin_10k_minutes: float | None = None
     journey_start_date: str | None = None
     stride_length_cm: float | None = None
@@ -119,3 +152,4 @@ class SettingsResponse(BaseModel):
     normalizer_version: int | None = None
     data_range: dict[str, str | None]
     sync: list[SyncStreamStatus]
+    forecasts: ForecastsStatus

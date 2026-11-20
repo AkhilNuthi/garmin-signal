@@ -1,134 +1,103 @@
-# Garmin Dashboard
+# Garmin Signal
 
-A local-first multisport analytics dashboard for Garmin Connect. The project combines run-specific performance estimates with training and recovery context while keeping the real Garmin account private.
+**Your Garmin data, finally readable.** Signal turns what your Garmin watch records into a daily journal, training trends, recovery guidance and a walk around the Earth, and it runs entirely on your own computer.
 
-## Planned setup
+- **Private:** your data is stored on your computer and never uploaded anywhere.
+- **Read-only:** Signal only reads from Garmin and never changes your account.
+- **Free and open:** no account and no subscription.
 
-- **Source control:** GitLab; this local repository will use the GitLab project as `origin` once its URL is available.
-- **Editor:** Visual Studio Code with GitLab Workflow for repository and CI/CD integration.
-- **Containers:** Docker for local development and a portable production image.
-- **Cloud:** Google Cloud. The dedicated project is `garmin-dashboard-20261028`; the intended runtime is Cloud Run, with Artifact Registry for container images.
-- **CI/CD:** GitLab CI/CD to validate the project, build and publish the container, and deploy to Cloud Run.
-- **Cloud authentication:** GitLab OIDC with Google Cloud Workload Identity Federation, using short-lived credentials rather than a long-lived service-account key.
+## Install
 
-## Setup status
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/), which is free. Install it, start it once, then paste one line:
 
-- [x] Standalone project folder created at `Documents/Garmin`.
-- [x] Fresh local Git repository initialized on `main`.
-- [x] GitLab for VS Code installed and recommended for this workspace.
-- [ ] Configure the GitLab project URL as this repository's `origin` remote.
-- [x] Choose the app framework and define the Garmin dashboard requirements.
-- [x] Create a dedicated Google Cloud project: `garmin-dashboard-20261028`.
-- [x] Activate the separate `garmin-dashboard` gcloud configuration for that project.
-- [x] Start Docker Desktop; the local Linux engine is responding on Docker Desktop 4.97.0.
-- [x] Add an initial GitLab CI pipeline for scaffold validation and Docker builds when a Dockerfile is present.
-- [ ] Add billing and enable only the required Google Cloud APIs after confirming the app stack.
-- [x] Add the app Dockerfile for local/container validation. Publishing and deployment remain pending.
-- [ ] Configure Artifact Registry, Cloud Run, and GitLab-to-Google Cloud identity federation.
+**Windows**: open PowerShell and run
 
-No Garmin data connection or cloud deployment has been configured yet. The new Google Cloud project has no billing account attached.
-## Application
+```powershell
+irm https://gitlab.com/nuthi.bng43/garmin_dashboard/-/raw/main/install/install.ps1 | iex
+```
 
-Garmin Signal v0.4 is a private athlete's journal and dashboard for a Garmin watch (built around a Forerunner 265).
+**Mac or Linux**: open Terminal and run
+
+```sh
+curl -fsSL https://gitlab.com/nuthi.bng43/garmin_dashboard/-/raw/main/install/install.sh | sh
+```
+
+Signal opens in your browser when it's ready, usually at <http://localhost:8000>. Bookmark that page.
+
+## Set up (about five minutes)
+
+The first time you open Signal, a short setup guides you through it:
+
+1. **Connect Garmin.** Create a *Personal API key* on [Garmin Connect → Settings → Personal API Token](https://connect.garmin.com/app/settings/personalApiToken), then paste it into Signal. Signal checks the key with Garmin before saving it. Garmin shows the key only once, so keep a copy in a password manager.
+2. **A few details.** Your timezone (filled in for you), when Signal should fetch new data each day, and, optionally, when you started wearing a Garmin. That date powers the Expedition.
+3. **First sync.** Signal downloads up to two years of history with a progress bar. You can start exploring while it runs.
+
+Want to look around first? Choose **Look around with demo data**. A made-up athlete fills every page, and you can connect your own account later from **Settings**.
+
+## What you get
 
 | Page | What it shows |
 | --- | --- |
-| **Today** | Signal readiness, steps vs goal, Body Battery, last night's sleep stages, weekly intensity minutes, streaks, the week at a glance, the latest session and what changed vs last week. |
-| **Journal** | A paper-notebook month calendar with sport icons, step-goal bars, PR trophies and mood marks. Overlays show training, steps, sleep or mood. Each day opens a page with activities, a wellness snapshot and a journal entry (mood, energy, tags, notes). Below sits a year heatmap. |
-| **Training** | Weekly volume by sport, acute vs chronic load (ACWR), HR-zone distribution, sport mix, training-effect focus, VO₂ max, personal records, the 10K reality check and a searchable activity log with RPE notes. |
-| **Recovery** | How readiness is built, plus nightly HRV within Garmin's baseline band, sleep stages per night, resting HR vs its baseline, Body Battery ranges and stress. |
-| **Expedition** | Lifetime steps as a walk around the Earth on an interactive globe (drag to spin) that draws your real route from home. Set a home city and your city, state and country perimeters become milestones, and "As far as…" names real cities you could have walked to. Without a home city, the walk is measured in steps (50M). Milestone badges at 1M (First million), 5M (City explorer), 10M (Continental traveller), 25M (Halfway legend) and 50M (Around the world), with ETAs. Also shows distance landmarks, Everest via stairs and a trophy cabinet of computed badges. |
-| **Settings** | Garmin connection, per-stream sync status, full resync, the watch start date (which triggers the step backfill), stride override, theme and privacy details. |
+| **Today** | Readiness, steps, Body Battery, last night's sleep, intensity minutes, streaks and your latest session. |
+| **Journal** | A notebook-style month calendar with workouts, step goals, records and your own mood and notes for each day. |
+| **Training** | Weekly volume by sport, training load, heart-rate zones, VO₂ max, personal records and a searchable activity log. |
+| **Recovery** | Nightly HRV against your normal range, sleep stages, resting heart rate, Body Battery and stress. |
+| **Expedition** | Your lifetime steps as a walk around the Earth on a 3D globe, with milestones from your home city outward. |
+| **Settings** | Garmin connection, sync schedule, password, backups, forecasts and theme. |
 
-Light, dark and system themes are available. The Journal, Recovery and Expedition pages each have their own themed look.
+Every number has a **Method** chip that explains how it's calculated and the science behind it ([full write-ups](docs/methodology/README.md)).
 
-Forecasts come from the separate [garmin-signal-ml](../garmin-signal-ml) service (`docker compose --profile ml up -d`, with the same `ML_INGEST_TOKEN` in `.env`). It backtests every candidate on your own history and shows a model only when it clearly beats a simple baseline.
+## Everyday use
 
-Every derived number has a **Method** chip that shows how it is calculated, its evidence grade and its sources. The full write-ups, with formulas, assumptions and limitations, are in [docs/methodology](docs/methodology/README.md).
+- **New data** arrives automatically every day at the time you chose, as long as Signal is running. Press **Sync** in the top bar any time to fetch it now.
+- **Signal keeps running** in the background and starts with Docker Desktop. To stop it, quit Docker Desktop.
+- **Forecasts (beta):** turn on in **Settings** to predict tomorrow's recovery and when you'll reach your next step milestone. The models are trained on this computer from your own history. A forecast only appears once it clearly beats a simple guess, which usually takes a few months of data.
 
-### Architecture
+## Updating
 
-**Web** (`frontend/`): React 18 with Vite, react-router (one lazily loaded chunk per page), TanStack Query for caching and invalidation, CSS Modules on top of design tokens (`src/styles`), and hand-rolled SVG charts (`src/components/charts`). Chart colours use a colour-vision-deficiency (CVD)-validated categorical palette, with a separate set of steps for each theme.
+Signal tells you in the app when a new version is out. To update, run the install command again: your data and settings are kept.
 
-**API** (`backend/app/`), layered:
+## Backups
 
-| Path | Contents |
-| --- | --- |
-| `api/` | Routers and schemas |
-| `services/` | Pure domain logic: normalisation, sync, training, recovery, journey, journal, achievements, today |
-| `repository.py` | All SQL |
-| `migrations.py` | Versioned schema with automatic backups |
-| `garmin.py` | Read-only Personal API client with retry and backoff |
-| `demo.py` | A deterministic synthetic athlete |
+**Settings → Backup & updates → Download backup** saves a copy of all your data to a single file.
 
-**Storage:** SQLite on the local machine or a persistent Docker volume.
-- Garmin API keys stay in `backend/.env` and are never sent to the frontend.
-- Raw payloads are stored so derived columns can be re-computed without a resync.
-- Owner and profile identifiers are stripped before storage.
+- **Restoring:** **Restore** brings a backup back on this or another computer.
+- **Safety copy:** Signal keeps a copy of the current data before replacing it.
+- **Garmin key:** backups never contain your Garmin key, so on a new computer you connect again after restoring.
 
-See [API_ENDPOINTS.md](API_ENDPOINTS.md) for every Garmin and local endpoint, and for how the derived metrics are calculated.
+## Password (optional)
 
-### Run locally
+Signal can only be opened from the computer it runs on, but anyone using that computer can open it. To lock it, set a password in **Settings → Password**.
 
-1. Backend: `cd backend`, create/activate a virtualenv, run `pip install -r requirements-dev.txt`, copy `.env.example` to `.env`, and start `uvicorn app.main:app --reload`.
-2. Frontend: `cd frontend`, run `npm install` and `npm run dev`. If the API runs on another port, set `SIGNAL_API_URL` (for example `http://127.0.0.1:8765`) before `npm run dev`.
-3. Open the Vite URL. Demo mode needs no API key. Configure `GARMIN_PERSONAL_API_KEY` in `backend/.env`, press **Sync**, then set your watch start date in **Settings** to build the Expedition.
+**Forgot the password?** Open the Signal folder:
 
-### Run with Docker
+- Windows: `%LOCALAPPDATA%\GarminSignal`
+- Mac/Linux: `~/.garmin-signal`
 
-No source checkout or build is needed. Each person runs their own copy with their own Garmin key, and data never leaves their machine.
+Add the line `SIGNAL_RESET_PASSWORD=1` to the `.env` file there and run the install command again. The password is removed and your data is untouched. Then delete that line again.
 
-1. Download [`docker-compose.yml`](docker-compose.yml) into an empty folder.
-2. Create a `.env` file next to it:
+## Questions
 
-   ```env
-   GARMIN_PERSONAL_API_KEY=your-personal-api-key
-   APP_TIMEZONE=Asia/Kolkata   # your IANA timezone, so "today" matches your watch
-   SIGNAL_PORT=8000            # optional: change if 8000 is taken
-   ```
+**Does my data leave my computer?**
+No. Signal talks to Garmin to download your own data, and to GitLab to check for new versions (you can turn that off in Settings). Setting a home city sends the city name you type, once, to OpenStreetMap to look up its boundaries. Nothing else is sent anywhere.
 
-3. Run `docker compose up -d`, then open <http://localhost:8000>.
-4. Press **Sync**, then set your watch start date in **Settings** to build the Expedition.
+**Which watches work?**
+Any Garmin device that syncs to Garmin Connect. What you see depends on what your watch records; for example, HRV needs a watch that measures it.
 
-What the image does:
+**Port 8000 is already used on my computer.**
+The installer picks the next free port (8001–8010) and opens the right address for you.
 
-- **One container serves everything.** The web app and the API run from a single image on one port, as a non-root user, with a built-in health check.
-- **Your data is kept safe.** It lives in the `garmin-data` volume, with automatic backups before upgrades. Logs are written to that volume and to `docker logs`.
-- **It runs on most machines.** Images are published for `linux/amd64` and `linux/arm64`, so it works on Intel/AMD PCs, Apple Silicon Macs and Raspberry Pi.
+**How do I uninstall?**
+This removes Signal but **keeps your data**, in case you reinstall:
 
-| Task | Command |
-| --- | --- |
-| Upgrade to the latest release | `docker compose pull && docker compose up -d` |
-| Pin a release | Set `SIGNAL_VERSION=0.2.1` in `.env` |
-| Build from this source checkout instead | `docker compose up -d --build` |
-| Back up your data | `docker run --rm -v <folder>_garmin-data:/data -v "$PWD":/out alpine tar czf /out/garmin-signal-backup.tgz -C /data .` |
+- Windows (PowerShell): `& ([scriptblock]::Create((irm https://gitlab.com/nuthi.bng43/garmin_dashboard/-/raw/main/install/uninstall.ps1)))`
+- Mac/Linux: `curl -fsSL https://gitlab.com/nuthi.bng43/garmin_dashboard/-/raw/main/install/uninstall.sh | sh`
 
-The compose file binds to `127.0.0.1` only. Don't expose it to the internet as it is: the app has no login yet. See [the hosting notes](#hosting).
+To delete your data as well, add `-DeleteData` (Windows, after the closing `)` of `Create(...)`) or run the Mac/Linux script with `sh -s -- --delete-data`. In both cases you'll be asked to type `DELETE` to confirm.
 
-### Upgrading from v0.1
+**Something isn't working.**
+Open an issue on [GitLab](https://gitlab.com/nuthi.bng43/garmin_dashboard/-/issues). Tell us what you did, what happened, and your Signal version (shown at the bottom of **Settings**). Never include your Garmin key.
 
-On first start, the backend handles the upgrade itself:
+---
 
-- It copies the database to `backend/data/backups/` (the last five backups are kept), then applies schema migrations.
-- It re-derives every column from the stored raw Garmin JSON. This fills sleep score, resting HR, stress, steps, sleep stages, HRV status, training load, HR zones and more for data you have already synced.
-- It removes stored owner names and profile IDs.
-
-A full resync from **Settings → Full resync** is recommended once, so older days get the cleaner per-source storage format.
-
-The Personal API does not list a race-prediction endpoint, so the Garmin 10K value is entered manually. The project intentionally stays single-user: do not deploy live account credentials or personal data publicly.
-
-### Checks
-
-- Backend: `cd backend; ruff check app tests; pytest` (tests use temporary databases and never touch `backend/data`)
-- Frontend: `cd frontend; npm ci; npm run lint; npm test; npm run build`
-- Container: `docker build -t garmin-signal .`
-
-GitLab CI runs all three on every branch. Pushing a version tag (`v1.2.3`) publishes the multi-architecture image to the GitLab Container Registry as `:1.2.3` and `:latest`.
-
-### Hosting
-
-The app is designed for one person on a trusted machine. Before hosting it anywhere reachable from the internet, put an authenticating proxy in front of it and make sure the SQLite volume is persistent and backed up. The recommended path is Cloud Run behind Identity-Aware Proxy, with Litestream replication to Cloud Storage; a home machine reachable only through Tailscale also works.
-
-## Local diagnostics
-
-The backend writes rotating JSON Lines diagnostics to `backend/logs/app.log` (1 MB per file, with five backups). Request bodies, activity records, API keys, and access tokens are not logged. Logs remain in the backend and are not shown in the dashboard. The log folder is ignored by Git.
+Developers: see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the architecture, running from source, configuration and CI, and [API_ENDPOINTS.md](API_ENDPOINTS.md) for the API.

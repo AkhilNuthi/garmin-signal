@@ -29,6 +29,8 @@ function useModeQuery(key, path, params, options = {}) {
 }
 
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => request('/api/settings', { signal }) })
+export const useUpdates = () =>
+  useQuery({ queryKey: ['updates'], queryFn: ({ signal }) => request('/api/updates', { signal }), staleTime: 60 * 60_000, retry: false })
 export const useToday = () => useModeQuery(keys.today, '/api/today')
 export const useJournalMonth = month =>
   useModeQuery(mode => keys.journalMonth(mode, month), '/api/journal', { month }, { placeholderData: keepPreviousData })
@@ -54,13 +56,17 @@ export const useCitySuggestions = query =>
     staleTime: Infinity,
     placeholderData: keepPreviousData,
   })
-/** Forecasts from the ML service exist only for your own data, never the demo athlete. */
+/**
+ * Forecasts from the ML service exist only for your own data, never the demo athlete, and only
+ * while Forecasts is on in Settings (the key includes the switch, so turning it off hides cached ones).
+ */
 export const usePredictions = () => {
   const { isDemo } = useMode()
+  const on = useSettings().data?.forecasts?.enabled === true && !isDemo
   return useQuery({
-    queryKey: keys.predictions,
+    queryKey: [...keys.predictions, on],
     queryFn: ({ signal }) => request('/api/v1/predictions', { signal }),
-    enabled: !isDemo,
+    enabled: on,
     staleTime: 10 * 60_000,
   })
 }
@@ -79,9 +85,39 @@ function useLiveMutation(fn, invalidate) {
 const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'recovery', 'journey', 'achievements']
 
 export const useSync = () => useLiveMutation(body => request('/api/sync', { method: 'POST', body }), ALL_DATA)
+/** Background sync (onboarding): start it, then poll its progress every second while it runs. */
+export const useStartSync = () => {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: body => request('/api/sync/start', { method: 'POST', body }),
+    // The response is the fresh "running" snapshot; seeding it restarts polling after a retry.
+    onSuccess: state => client.setQueryData(['sync', 'progress'], state),
+  })
+}
+export const useSyncProgress = enabled => {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: ['sync', 'progress'],
+    queryFn: async ({ signal }) => {
+      const state = await request('/api/sync/progress', { signal })
+      if (!state.running) await Promise.all(ALL_DATA.map(prefix => client.invalidateQueries({ queryKey: [prefix] })))
+      return state
+    },
+    enabled,
+    refetchInterval: query => (query.state.data?.running === false ? false : 1000),
+  })
+}
 export const useStepsBackfill = () => useLiveMutation(() => request('/api/sync/steps', { method: 'POST', body: {} }), ['settings', 'journey', 'today', 'achievements', 'journal'])
 export const useSavePreferences = () =>
-  useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today'])
+  useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today', 'updates'])
+export const useConnect = () =>
+  useLiveMutation(apiKey => request('/api/connection', { method: 'PUT', body: { api_key: apiKey } }), ['settings'])
+export const useDisconnect = () => useLiveMutation(() => request('/api/connection', { method: 'DELETE' }), ['settings'])
+/** A restore replaces every table, so every cached query is stale afterwards. */
+export const useRestoreBackup = () => {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: file => request('/api/restore', { method: 'POST', body: file }), onSuccess: () => client.invalidateQueries() })
+}
 export const useSaveHome = () =>
   useLiveMutation(query => request('/api/home', { method: 'PUT', body: { query }, params: { mode: 'live' } }), ['home', 'journey', 'today'])
 export const useClearHome = () =>
