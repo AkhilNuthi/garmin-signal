@@ -7,6 +7,7 @@ export const JournalPage = lazy(() => import('../pages/journal/JournalPage.jsx')
 export const TrainingPage = lazy(() => import('../pages/training/TrainingPage.jsx'))
 export const RecoveryPage = lazy(() => import('../pages/recovery/RecoveryPage.jsx'))
 export const ExpeditionPage = lazy(() => import('../pages/expedition/ExpeditionPage.jsx'))
+export const WelcomePage = lazy(() => import('../pages/welcome/WelcomePage.jsx'))
 export const SettingsPage = lazy(() => import('../pages/settings/SettingsPage.jsx'))
 
 export const NAV_ITEMS = [

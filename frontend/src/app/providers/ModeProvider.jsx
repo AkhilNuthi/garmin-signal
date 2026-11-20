@@ -34,7 +34,7 @@ export function ModeProvider({ children }) {
     writePref(STORAGE_KEY, next)
   }, [])
 
-  const value = useMemo(() => ({ mode: mode ?? 'demo', ready: mode !== null, isDemo: mode !== 'live', setMode }), [mode, setMode])
+  const value = useMemo(() => ({ mode: mode ?? 'demo', ready: mode !== null, isDemo: mode !== 'live', explicit: chosen !== null, setMode }), [mode, chosen, setMode])
   return <ModeContext.Provider value={value}>{children}</ModeContext.Provider>
 }
 
