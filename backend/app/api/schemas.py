@@ -45,6 +45,7 @@ class PreferencesPatch(BaseModel):
     stride_length_cm: float | None = Field(default=None, ge=30, le=200)
     sync_daily_at: str | None = Field(default=None, pattern=r"^(off|([01]\d|2[0-3]):[0-5]\d)$")
     timezone: str | None = Field(default=None, max_length=64)
+    check_updates: bool | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -132,6 +133,7 @@ class SettingsResponse(BaseModel):
     key_source: str | None = None
     sync_daily_at: str
     timezone: str
+    check_updates: bool = True
     locked: dict[str, bool]
     garmin_10k_minutes: float | None = None
     journey_start_date: str | None = None

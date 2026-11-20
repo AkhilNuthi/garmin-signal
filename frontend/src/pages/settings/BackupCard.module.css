@@ -18,3 +18,11 @@
   margin: 0;
   color: var(--ink-2);
 }
+
+.updates {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}

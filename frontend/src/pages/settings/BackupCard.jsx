@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react'
 import { ArchiveRestore, Download, HardDriveDownload, Upload } from 'lucide-react'
-import { useRestoreBackup } from '../../api/hooks.js'
+import { useRestoreBackup, useSavePreferences, useSettings, useUpdates } from '../../api/hooks.js'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
 import { Button, Card, CardHeader } from '../../components/ui/index.jsx'
 import { formatDate } from '../../lib/format.js'
@@ -42,7 +42,7 @@ export default function BackupCard() {
 
   return (
     <Card id="backup">
-      <CardHeader kicker="Data & privacy" title="Backup & restore" actions={<HardDriveDownload size={16} />} />
+      <CardHeader kicker="Data & privacy" title="Backup & updates" actions={<HardDriveDownload size={16} />} />
       <div className={page.stackLg}>
         <p className={page.small}>Download a copy of everything Signal has stored: activities, sleep, steps, journal and settings. Keep it somewhere safe, or use it to move Signal to another computer. Your Garmin key is left out of the file, so you'll paste it again after restoring on a new computer.</p>
         <div className={page.row}>
@@ -61,7 +61,32 @@ export default function BackupCard() {
             </div>
           </div>
         )}
+        <UpdatesSetting />
       </div>
     </Card>
+  )
+}
+
+function UpdatesSetting() {
+  const settings = useSettings()
+  const updates = useUpdates()
+  const save = useSavePreferences()
+  const { notify } = useToast()
+  const enabled = settings.data?.check_updates ?? true
+  const locked = settings.data?.locked?.check_updates
+  const update = enabled ? updates.data : null
+  const status = update?.available ? `Signal ${update.latest} is available — you have ${update.current}.`
+    : update?.error ?? (update?.latest ? `You're up to date (Signal ${update.current}).` : null)
+  const toggle = event => save.mutate({ check_updates: event.target.checked }, { onError: error => notify(error.message, 'error') })
+  return (
+    <div className={styles.updates}>
+      <label className={page.row}>
+        <input type="checkbox" checked={enabled} onChange={toggle} disabled={locked || save.isPending} />
+        <b>Check for new versions of Signal</b>
+      </label>
+      {status && <p className={page.small}>{status}</p>}
+      <p className={page.note}>About twice a day Signal asks GitLab, where Signal is published, for the newest version number. Nothing about you or your data is sent.
+        {locked && ' This is set by SIGNAL_UPDATE_CHECK in the environment.'}</p>
+    </div>
   )
 }

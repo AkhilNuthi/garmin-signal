@@ -29,6 +29,8 @@ function useModeQuery(key, path, params, options = {}) {
 }
 
 export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: ({ signal }) => request('/api/settings', { signal }) })
+export const useUpdates = () =>
+  useQuery({ queryKey: ['updates'], queryFn: ({ signal }) => request('/api/updates', { signal }), staleTime: 60 * 60_000, retry: false })
 export const useToday = () => useModeQuery(keys.today, '/api/today')
 export const useJournalMonth = month =>
   useModeQuery(mode => keys.journalMonth(mode, month), '/api/journal', { month }, { placeholderData: keepPreviousData })
@@ -81,7 +83,7 @@ const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'rec
 export const useSync = () => useLiveMutation(body => request('/api/sync', { method: 'POST', body }), ALL_DATA)
 export const useStepsBackfill = () => useLiveMutation(() => request('/api/sync/steps', { method: 'POST', body: {} }), ['settings', 'journey', 'today', 'achievements', 'journal'])
 export const useSavePreferences = () =>
-  useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today'])
+  useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today', 'updates'])
 export const useConnect = () =>
   useLiveMutation(apiKey => request('/api/connection', { method: 'PUT', body: { api_key: apiKey } }), ['settings'])
 export const useDisconnect = () => useLiveMutation(() => request('/api/connection', { method: 'DELETE' }), ['settings'])

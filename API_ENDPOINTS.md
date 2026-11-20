@@ -37,8 +37,9 @@ Every write endpoint returns **403** in demo mode.
 | --- | --- |
 | `GET /api/health` | Reports that the backend is responding, with its version. |
 | `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range and per-stream sync state. |
-| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`; `null` clears a value. |
+| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`; `null` clears a value. |
 | `GET /api/logs?limit&level` | Recent redacted backend diagnostics, optionally filtered by severity. |
+| `GET /api/updates` | `{current, latest, available, url, checked_at, error}`. Asks GitLab (`nuthi.bng43/garmin_dashboard` releases, falling back to `vX.Y.Z` tags) with a plain GET and `User-Agent: garmin-signal/<version>`; cached 12 h (15 min after a failure), 5 s timeout. Network problems give `available: false` and a short `error`, never a 500. Off when the `check_updates` preference is `false` or `SIGNAL_UPDATE_CHECK=off` (the environment wins); then no request is made. |
 | `GET /api/backup` | Downloads a consistent snapshot of the database as `garmin-signal-backup-YYYY-MM-DD.sqlite3`. The `secrets` table (Garmin key) is emptied in the copy. |
 | `POST /api/restore` | Body: the backup file as raw bytes (`application/octet-stream`, ≤ 512 MB, else **413**). Validates it (**400** for junk, damaged files or backups from a newer Signal), keeps a safety copy of the current database in `backups/`, keeps the current Garmin key, swaps the file and migrates it. **409** while a sync runs. Returns `{schema_version, restored_from_version, data_range, safety_copy}`. |
 | `POST /api/sync` | Incremental sync of activities, wellness and VO₂ max. Body `{full?: bool, days?: 7–730}`. **409** if a sync is already running, **502** on Garmin failures. |
