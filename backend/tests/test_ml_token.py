@@ -75,3 +75,10 @@ def test_generated_token_passes_the_password_gate(client, monkeypatch):
     from app import auth
     assert auth.ml_bearer_ok(f"Bearer {settings_store.ml_ingest_token()}")
     assert not auth.ml_bearer_ok("Bearer wrong")
+
+
+def test_worker_reads_the_live_journey_with_its_token(client, monkeypatch):
+    monkeypatch.delenv("ML_INGEST_TOKEN", raising=False)
+    assert client.get("/api/v1/journey").status_code == 401
+    ok = client.get("/api/v1/journey", headers={"Authorization": f"Bearer {settings_store.ml_ingest_token()}"})
+    assert ok.status_code == 200 and ok.json() == client.get("/api/journey?mode=live").json()

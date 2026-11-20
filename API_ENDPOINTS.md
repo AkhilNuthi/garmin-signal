@@ -129,6 +129,7 @@ Routes marked *token* need `Authorization: Bearer <token>` and return 401 withou
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/ml/config` | *Token.* `{"enabled": bool}`: whether Forecasts is on in Settings. The worker polls it and idles while it is off. |
+| `GET` | `/api/v1/journey` | *Token.* The live expedition view (same body as `/api/journey?mode=live`), so the worker can read it while the app password is on. |
 | `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | *Token.* Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
 | `POST` | `/api/v1/predictions` | *Token.* Stores a batch of forecasts. |
 | `GET` | `/api/v1/predictions?target=&since=` | Stored predictions. |
