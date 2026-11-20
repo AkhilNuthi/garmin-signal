@@ -2,6 +2,15 @@
 
 A local-first multisport analytics dashboard for Garmin Connect. The project combines run-specific performance estimates with training and recovery context while keeping the real Garmin account private.
 
+## Install (one line)
+
+Needs [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running. No clone, build or key file needed; you connect your Garmin account in the browser.
+
+- **Windows** (PowerShell): `irm https://gitlab.com/nuthi.bng43/garmin_dashboard/-/raw/main/install/install.ps1 | iex`
+- **macOS / Linux**: `curl -fsSL https://gitlab.com/nuthi.bng43/garmin_dashboard/-/raw/main/install/install.sh | sh`
+
+It installs into `%LOCALAPPDATA%\GarminSignal` or `~/.garmin-signal`, picks a free port (8000-8010) and opens the app. Run the same command again to upgrade; your data is kept. To uninstall, use `install/uninstall.ps1` or `install/uninstall.sh` (data is only deleted with `-DeleteData` / `--delete-data`).
+
 ## Planned setup
 
 - **Source control:** GitLab; this local repository will use the GitLab project as `origin` once its URL is available.
@@ -100,7 +109,7 @@ What the image does:
 | --- | --- |
 | Upgrade to the latest release | `docker compose pull && docker compose up -d` |
 | Pin a release | Set `SIGNAL_VERSION=0.2.1` in `.env` |
-| Build from this source checkout instead | `docker compose up -d --build` |
+| Build from this source checkout instead | `docker compose up -d --build` (uses `docker-compose.override.yml`, which only exists in the checkout) |
 | Back up your data | `docker run --rm -v <folder>_garmin-data:/data -v "$PWD":/out alpine tar czf /out/garmin-signal-backup.tgz -C /data .` |
 
 The compose file binds to `127.0.0.1` only. Don't expose it to the internet as it is: the app has no login yet. See [the hosting notes](#hosting).
