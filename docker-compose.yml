@@ -1,7 +1,7 @@
-# Run Garmin Signal with Docker.
+# Run Garmin Signal with Docker. (Easiest: the one-line installer in the README, which uses this file.)
 #
-#   1. Put your Garmin Personal API key in a .env file next to this file
-#      (copy backend/.env.example; only GARMIN_PERSONAL_API_KEY is required).
+#   1. Optional: a .env file next to this file for SIGNAL_PORT, SIGNAL_VERSION or overrides from
+#      backend/.env.example. The Garmin key is entered in the browser during setup.
 #   2. docker compose up -d            -> pulls the published image
 #      docker compose up -d --build    -> builds from this source checkout instead
 #                                         (the build lives in docker-compose.override.yml,
