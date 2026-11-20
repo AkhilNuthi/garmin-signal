@@ -30,9 +30,9 @@ def database_path() -> Path:
     return Path(os.getenv("GARMIN_SIGNAL_DB", "").strip() or BASE_DIR / "data" / "garmin_signal.sqlite3")
 
 
-def sync_daily_at() -> str:
-    """Local time for the automatic daily sync (HH:MM), or "off"."""
-    return os.getenv("SYNC_DAILY_AT", "").strip() or "06:00"
+def sync_daily_at_env() -> str:
+    """SYNC_DAILY_AT as set in the environment ("" when unset; see settings_store for the effective value)."""
+    return os.getenv("SYNC_DAILY_AT", "").strip()
 
 
 def ml_ingest_token() -> str:
@@ -41,5 +41,5 @@ def ml_ingest_token() -> str:
 
 
 def app_timezone() -> str:
-    """IANA timezone used to decide what "today" is (e.g. ``Asia/Kolkata``)."""
+    """APP_TIMEZONE from the environment (e.g. ``Asia/Kolkata``); see settings_store for the effective value."""
     return os.getenv("APP_TIMEZONE", "").strip()

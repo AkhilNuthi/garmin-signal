@@ -107,6 +107,14 @@ def _m5_predictions(db: sqlite3.Connection) -> None:
             PRIMARY KEY (model, target, target_date))""")
 
 
+def _m6_secrets(db: sqlite3.Connection) -> None:
+    """Credentials entered in the app (the Garmin key). Kept apart from preferences, which are exported."""
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS secrets (
+            secret_key TEXT PRIMARY KEY, value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+
+
 Migration = tuple[int, str, Callable[[sqlite3.Connection], None]]
 
 MIGRATIONS: list[Migration] = [
@@ -115,6 +123,7 @@ MIGRATIONS: list[Migration] = [
     (3, "daily steps, journal entries and sync state", _m3_tables),
     (4, "home location for the expedition", _m4_home),
     (5, "predictions inbox for the ML service", _m5_predictions),
+    (6, "secrets entered in the app", _m6_secrets),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

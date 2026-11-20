@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Annotated
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
@@ -42,6 +43,18 @@ class PreferencesPatch(BaseModel):
     garmin_10k_minutes: float | None = Field(default=None, gt=0, le=600)
     journey_start_date: date | None = None
     stride_length_cm: float | None = Field(default=None, ge=30, le=200)
+    sync_daily_at: str | None = Field(default=None, pattern=r"^(off|([01]\d|2[0-3]):[0-5]\d)$")
+    timezone: str | None = Field(default=None, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def known_timezone(cls, value: str | None) -> str | None:
+        if value is not None:
+            try:
+                ZoneInfo(value)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError(f"Unknown timezone: {value}") from exc
+        return value
 
     @field_validator("journey_start_date")
     @classmethod
@@ -109,9 +122,17 @@ class SyncStreamStatus(BaseModel):
     last_rows: int | None = None
 
 
+class ConnectRequest(BaseModel):
+    api_key: str = Field(min_length=8, max_length=4096)
+
+
 class SettingsResponse(BaseModel):
     version: str
     live_configured: bool
+    key_source: str | None = None
+    sync_daily_at: str
+    timezone: str
+    locked: dict[str, bool]
     garmin_10k_minutes: float | None = None
     journey_start_date: str | None = None
     stride_length_cm: float | None = None
