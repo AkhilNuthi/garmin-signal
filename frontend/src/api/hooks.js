@@ -85,6 +85,11 @@ export const useSavePreferences = () =>
 export const useConnect = () =>
   useLiveMutation(apiKey => request('/api/connection', { method: 'PUT', body: { api_key: apiKey } }), ['settings'])
 export const useDisconnect = () => useLiveMutation(() => request('/api/connection', { method: 'DELETE' }), ['settings'])
+/** A restore replaces every table, so every cached query is stale afterwards. */
+export const useRestoreBackup = () => {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: file => request('/api/restore', { method: 'POST', body: file }), onSuccess: () => client.invalidateQueries() })
+}
 export const useSaveHome = () =>
   useLiveMutation(query => request('/api/home', { method: 'PUT', body: { query }, params: { mode: 'live' } }), ['home', 'journey', 'today'])
 export const useClearHome = () =>

@@ -39,6 +39,8 @@ Every write endpoint returns **403** in demo mode.
 | `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range and per-stream sync state. |
 | `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`; `null` clears a value. |
 | `GET /api/logs?limit&level` | Recent redacted backend diagnostics, optionally filtered by severity. |
+| `GET /api/backup` | Downloads a consistent snapshot of the database as `garmin-signal-backup-YYYY-MM-DD.sqlite3`. The `secrets` table (Garmin key) is emptied in the copy. |
+| `POST /api/restore` | Body: the backup file as raw bytes (`application/octet-stream`, ≤ 512 MB, else **413**). Validates it (**400** for junk, damaged files or backups from a newer Signal), keeps a safety copy of the current database in `backups/`, keeps the current Garmin key, swaps the file and migrates it. **409** while a sync runs. Returns `{schema_version, restored_from_version, data_range, safety_copy}`. |
 | `POST /api/sync` | Incremental sync of activities, wellness and VO₂ max. Body `{full?: bool, days?: 7–730}`. **409** if a sync is already running, **502** on Garmin failures. |
 | `POST /api/sync/steps` | Backfills daily steps from `journey_start_date` (or body `start_date`). Skips chunks already stored. **400** if no start date is set. |
 | `GET /api/sync/status` | Per-stream sync state and the stored data range. |

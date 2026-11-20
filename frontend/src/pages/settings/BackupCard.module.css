@@ -1,0 +1,20 @@
+.confirm {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--status-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--status-warning) 8%, transparent);
+  font-size: 13px;
+}
+
+.confirm > b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.confirm p {
+  margin: 0;
+  color: var(--ink-2);
+}
