@@ -21,6 +21,10 @@ class SyncRequest(BaseModel):
     full: bool = False
 
 
+class BackgroundSyncRequest(SyncRequest):
+    steps: bool = Field(default=False, description="Also build the lifetime step history when a start date is set")
+
+
 class StepsBackfillRequest(BaseModel):
     start_date: date | None = None
 

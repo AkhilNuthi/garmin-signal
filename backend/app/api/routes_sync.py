@@ -9,7 +9,7 @@ from ..database import connection
 from ..garmin import GarminApiError, GarminClient
 from ..observability import logger
 from ..services import sync as sync_service
-from .schemas import StepsBackfillRequest, SyncRequest
+from .schemas import BackgroundSyncRequest, StepsBackfillRequest, SyncRequest
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
 
@@ -46,6 +46,21 @@ def steps_backfill(payload: StepsBackfillRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except GarminApiError as exc:
         raise _upstream_error(exc) from exc
+
+
+@router.post("/start", status_code=202)
+def start(payload: BackgroundSyncRequest) -> dict[str, Any]:
+    """Start a sync in the background (used by onboarding); poll ``/api/sync/progress``."""
+    try:
+        sync_service.start_background(_client(), today=clock.today(), full=payload.full, days=payload.days, steps=payload.steps)
+    except sync_service.SyncInProgress as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return sync_service.progress.snapshot()
+
+
+@router.get("/progress")
+def progress() -> dict[str, Any]:
+    return sync_service.progress.snapshot()
 
 
 @router.get("/status")

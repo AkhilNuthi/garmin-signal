@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Activity, ArrowRight, CheckCircle2, Eye, EyeOff, ExternalLink, KeyRound, LoaderCircle, LockKeyhole, Sparkles } from 'lucide-react'
-import { useConnect, useSavePreferences, useSettings, useStepsBackfill, useSync } from '../../api/hooks.js'
+import { useConnect, useSavePreferences, useSettings, useStartSync, useSyncProgress } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
-import { Button, Field, inputClass } from '../../components/ui/index.jsx'
+import { Button, Field, ProgressBar, inputClass } from '../../components/ui/index.jsx'
 import { browserTimezone, timezoneOptions } from '../../lib/timezones.js'
 import { todayISO } from '../../lib/dates.js'
 import styles from './welcome.module.css'
@@ -139,45 +139,57 @@ function AboutStep({ settings, onDone }) {
   )
 }
 
+const STAGE_LABELS = {
+  activities: 'Activities',
+  wellness: 'Sleep, HRV and daily summaries',
+  vo2max: 'VO₂ max',
+  steps: 'Lifetime step history',
+}
+
 function SyncStep({ settings }) {
-  const sync = useSync()
-  const backfill = useStepsBackfill()
+  const start = useStartSync()
+  const progress = useSyncProgress(start.isSuccess)
   const { setMode } = useMode()
   const navigate = useNavigate()
-  const wantsSteps = Boolean(settings.journey_start_date)
   const started = useRef(false)
-
-  const run = () => {
-    sync.mutate({ full: true, days: FIRST_SYNC_DAYS }, {
-      onSuccess: () => { if (wantsSteps) backfill.mutate() },
-    })
-  }
+  const run = () => start.mutate({ full: true, days: FIRST_SYNC_DAYS, steps: Boolean(settings.journey_start_date) })
   useEffect(() => {
     if (started.current) return // StrictMode runs effects twice in development
     started.current = true
     run()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps -- start once on arrival
 
-  const done = sync.isSuccess && (!wantsSteps || backfill.isSuccess || backfill.isError)
-  const failed = sync.isError
+  const state = progress.data
+  const finished = start.isSuccess && state && !state.running
+  const error = start.error?.message ?? (finished ? state.error : null)
+  const done = finished && !state.error
+  const stages = state?.stages ?? []
+  const total = stages.reduce((sum, s) => sum + s.total, 0)
+  const overall = total ? stages.reduce((sum, s) => sum + s.done, 0) / total : 0
   const finish = () => { setMode('live'); navigate('/today') }
 
   return (
     <div className={styles.body}>
-      <h1 className={styles.title}>{done ? 'All set.' : failed ? 'The first sync stopped' : 'Fetching your history…'}</h1>
+      <h1 className={styles.title}>{done ? 'All set.' : error ? 'The first sync stopped' : 'Fetching your history…'}</h1>
       <p className={styles.lead}>{done ? 'Your dashboard is ready. New data arrives every day while Signal runs, or press Sync any time.'
-        : failed ? 'Anything fetched so far is kept. You can try again now or continue and sync later.'
-          : 'Signal is downloading up to two years of activities, sleep, HRV and steps from Garmin. The first sync can take a few minutes, so keep this page open.'}</p>
+        : error ? 'Anything fetched so far is kept. Try again now, or continue and sync later from the top bar.'
+          : 'Signal is downloading up to two years of activities, sleep, HRV and steps from Garmin. This can take a few minutes. You can keep exploring while it runs.'}</p>
+      {!done && !error && <ProgressBar value={overall} label="Overall sync progress" height={10} />}
       <ul className={styles.tasks}>
-        <Task label="Activities, sleep, HRV and daily summaries" state={sync.isPending ? 'busy' : sync.isSuccess ? 'done' : sync.isError ? 'error' : 'waiting'}
-          detail={sync.isSuccess ? `${sync.data.activities} activities · ${sync.data.daily_records} days` : sync.error?.message} />
-        {wantsSteps && <Task label="Lifetime step history" state={backfill.isPending ? 'busy' : backfill.isSuccess ? 'done' : backfill.isError ? 'error' : 'waiting'}
-          detail={backfill.isSuccess ? `${backfill.data.coverage_days} of ${backfill.data.total_days} days` : backfill.error?.message} />}
+        {stages.map(s => (
+          <Task key={s.name} label={STAGE_LABELS[s.name] ?? s.name}
+            state={s.done >= s.total ? 'done' : state.running ? 'busy' : 'error'}
+            detail={s.total > 1 ? `${s.done} of ${s.total} batches` : null} />
+        ))}
+        {done && state.result?.sync && <li className={styles.task_done}><CheckCircle2 size={16} aria-hidden="true" />
+          <span><b>{state.result.sync.activities} activities · {state.result.sync.daily_records} days of wellness data</b>
+            {state.result.steps && <small>{state.result.steps.coverage_days} days of steps</small>}</span></li>}
       </ul>
+      {error && <p className={styles.error} role="alert">{error}</p>}
       <div className={styles.actions}>
-        {failed && <Button variant="primary" onClick={() => { sync.reset(); run() }}>Try again</Button>}
+        {error && <Button variant="primary" onClick={() => { start.reset(); run() }}>Try again</Button>}
         <Button variant={done ? 'primary' : 'ghost'} icon={ArrowRight} onClick={finish}>
-          {done ? 'Open my dashboard' : 'Continue without waiting'}
+          {done ? 'Open my dashboard' : 'Continue while it syncs'}
         </Button>
       </div>
     </div>

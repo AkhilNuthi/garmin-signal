@@ -160,3 +160,37 @@ def test_request_logs_template_paths_without_activity_ids(client):
     entry = next(row for row in reversed(recent_logs()) if row.get("request_id") == response.headers["x-request-id"])
     assert entry["route"] == "/api/activities/{activity_id}/note"
     assert "private-activity-id" not in str(entry)
+
+
+def _wait_for_finish(client, timeout=5.0):
+    import time
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        state = client.get("/api/sync/progress").json()
+        if not state["running"]:
+            return state
+        time.sleep(0.02)
+    raise AssertionError("background sync did not finish")
+
+
+def test_background_sync_reports_progress_per_stage(client, monkeypatch, frozen_today):
+    use_fake(monkeypatch, FakeGarmin())
+    client.put("/api/preferences", json={"journey_start_date": "2026-09-01"})
+    assert client.post("/api/sync/start", json={"full": True, "days": 60, "steps": True}).status_code == 202
+    state = _wait_for_finish(client)
+    assert state["error"] is None and state["result"]["sync"]["activities"] == 1
+    stages = {s["name"]: s for s in state["stages"]}
+    assert set(stages) == {"activities", "wellness", "vo2max", "steps"}
+    assert all(s["done"] == s["total"] > 0 for s in stages.values())
+    assert state["result"]["steps"]["coverage_days"] > 0
+
+
+def test_background_sync_records_errors_and_refuses_overlap(client, monkeypatch, frozen_today):
+    from app.services import sync as sync_service
+    use_fake(monkeypatch, FakeGarmin(fail={"activities": 401}))
+    client.post("/api/sync/start", json={})
+    state = _wait_for_finish(client)
+    assert state["running"] is False and "activities failed" in state["error"]
+
+    with sync_service._lock:
+        assert client.post("/api/sync/start", json={}).status_code == 409
