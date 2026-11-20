@@ -11,6 +11,7 @@ import { browserTimezone, timezoneOptions } from '../../lib/timezones.js'
 import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/format.js'
 import page from '../page.module.css'
 import BackupCard from './BackupCard.jsx'
+import { PasswordCard } from './PasswordCard.jsx'
 import styles from './settings.module.css'
 
 const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', steps: 'Lifetime steps' }
@@ -44,6 +45,7 @@ export default function SettingsPage() {
             <AppearanceCard />
             <PrivacyCard settings={settings.data} />
             <BackupCard />
+            <PasswordCard />
           </div>
         </div>
       )}

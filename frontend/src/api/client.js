@@ -1,5 +1,8 @@
 // @ts-check
 
+/** Fired on window when any request is refused for lack of a session (see AuthGate). */
+export const AUTH_REQUIRED_EVENT = 'signal:auth-required'
+
 export class ApiError extends Error {
   /** @param {string} message @param {number} status @param {string|null} requestId */
   constructor(message, status, requestId) {
@@ -37,6 +40,8 @@ export async function request(path, { method = 'GET', body, signal, params } = {
   if (response.status === 204) return null
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
+    // A password is set and this browser isn't signed in (or its session ended): show the lock screen.
+    if (response.status === 401 && !path.startsWith('/api/auth/')) window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))
     throw new ApiError(detailMessage(payload.detail), response.status, response.headers.get('X-Request-ID'))
   }
   return payload

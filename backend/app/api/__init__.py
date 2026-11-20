@@ -7,6 +7,7 @@ from fastapi import APIRouter
 
 from . import (
     routes_activities,
+    routes_auth,
     routes_backup,
     routes_export,
     routes_home,
@@ -23,7 +24,7 @@ from . import (
 
 ROUTERS: tuple[APIRouter, ...] = tuple(
     module.router for module in (
-        routes_system, routes_sync, routes_today, routes_journal, routes_training, routes_activities, routes_recovery, routes_journey, routes_home, routes_export, routes_predictions,
+        routes_system, routes_auth, routes_sync, routes_today, routes_journal, routes_training, routes_activities, routes_recovery, routes_journey, routes_home, routes_export, routes_predictions,
         routes_backup, routes_updates,
     )
 )
