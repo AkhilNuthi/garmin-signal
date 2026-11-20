@@ -35,6 +35,7 @@ def settings() -> dict[str, Any]:
             "key_source": settings_store.garmin_key_source(),
             "sync_daily_at": settings_store.sync_daily_at(),
             "timezone": settings_store.app_timezone(),
+            "check_updates": settings_store.check_updates(),
             "locked": settings_store.locked(),
             "garmin_10k_minutes": prefs.get("garmin_10k_minutes"),
             "journey_start_date": prefs.get("journey_start_date"),

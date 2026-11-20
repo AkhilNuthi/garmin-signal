@@ -76,7 +76,14 @@ def app_timezone() -> str:
     return config.app_timezone() or _preference("timezone") or ""
 
 
+def check_updates() -> bool:
+    """Whether Signal may ask GitLab for a newer version (on unless turned off)."""
+    if env := config.update_check_env():
+        return env not in ("off", "0", "false", "no")
+    return _preference("check_updates") is not False
+
+
 def locked() -> dict[str, bool]:
     """Which settings the environment fixes (the app shows them read-only)."""
     return {"garmin_key": bool(config.garmin_api_key()), "sync_daily_at": bool(config.sync_daily_at_env()),
-            "timezone": bool(config.app_timezone())}
+            "timezone": bool(config.app_timezone()), "check_updates": bool(config.update_check_env())}

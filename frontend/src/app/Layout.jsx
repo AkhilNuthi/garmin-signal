@@ -8,6 +8,7 @@ import { useMode } from './providers/ModeProvider.jsx'
 import { useTheme } from './providers/ThemeProvider.jsx'
 import { useToast } from './providers/ToastProvider.jsx'
 import { NAV_ITEMS } from './routes.jsx'
+import { UpdateBanner } from './UpdateBanner.jsx'
 import styles from './Layout.module.css'
 
 const THEME_CYCLE = { light: 'dark', dark: 'system', system: 'light' }
@@ -46,6 +47,7 @@ export function Layout() {
       <div className={styles.main}>
         <TopBar title={current.label} />
         <DemoBanner />
+        <UpdateBanner />
         <main className={styles.content} id="main">
           <ErrorBoundary key={location.pathname}>
             <Suspense fallback={<Skeleton height={420} />}>

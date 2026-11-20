@@ -1,0 +1,13 @@
+.link {
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent-strong) 10%, transparent);
+  overflow-wrap: anywhere;
+}

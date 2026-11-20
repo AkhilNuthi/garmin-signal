@@ -40,6 +40,11 @@ def ml_ingest_token() -> str:
     return os.getenv("ML_INGEST_TOKEN", "").strip()
 
 
+def update_check_env() -> str:
+    """SIGNAL_UPDATE_CHECK from the environment ("off" disables the update check; "" when unset)."""
+    return os.getenv("SIGNAL_UPDATE_CHECK", "").strip().lower()
+
+
 def app_timezone() -> str:
     """APP_TIMEZONE from the environment (e.g. ``Asia/Kolkata``); see settings_store for the effective value."""
     return os.getenv("APP_TIMEZONE", "").strip()
