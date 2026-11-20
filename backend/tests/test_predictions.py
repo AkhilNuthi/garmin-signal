@@ -16,9 +16,13 @@ def token(monkeypatch):
     return {"Authorization": "Bearer s3cret"}
 
 
-def test_inbox_is_closed_without_a_configured_token(client, monkeypatch):
+def test_generated_token_authorises_when_no_env_token_is_set(client, monkeypatch):
     monkeypatch.delenv("ML_INGEST_TOKEN", raising=False)
-    assert client.post("/api/v1/predictions", json=BATCH, headers={"Authorization": "Bearer anything"}).status_code == 503
+    from app import settings_store
+
+    generated = {"Authorization": f"Bearer {settings_store.ml_ingest_token()}"}
+    assert client.post("/api/v1/predictions", json=BATCH, headers=generated).json() == {"stored": 2}
+    assert client.post("/api/v1/predictions", json=BATCH, headers={"Authorization": "Bearer anything"}).status_code == 401
 
 
 @pytest.mark.parametrize("header", [None, "Bearer wrong", "s3cret", "Basic s3cret"])

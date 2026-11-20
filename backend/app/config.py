@@ -36,7 +36,7 @@ def sync_daily_at_env() -> str:
 
 
 def ml_ingest_token() -> str:
-    """Shared secret the ML service sends with predictions; empty disables the inbox."""
+    """ML_INGEST_TOKEN from the environment ("" when unset; see settings_store for the effective token)."""
     return os.getenv("ML_INGEST_TOKEN", "").strip()
 
 

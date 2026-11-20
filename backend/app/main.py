@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
-from . import config, scheduler
+from . import config, scheduler, settings_store
 from .api import ROUTERS
 from .database import init_db
 from .observability import configure_logging, logger
@@ -39,6 +39,10 @@ class SPAStaticFiles(StaticFiles):
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
+    try:  # the ML worker reads its token from this file on the shared volume
+        settings_store.write_ml_token_file()
+    except OSError as exc:
+        logger.warning("could not write the ML token file", extra={"error_type": type(exc).__name__})
     task = scheduler.start()
     yield
     if task:

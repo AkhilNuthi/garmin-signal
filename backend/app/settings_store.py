@@ -7,12 +7,17 @@ Reads go straight to SQLite so every request sees the latest value.
 from __future__ import annotations
 
 import json
+import os
+import secrets
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 from . import config
 
 GARMIN_KEY = "garmin_personal_api_key"
+ML_TOKEN_KEY = "ml_ingest_token"
+ML_TOKEN_FILE = "ml_ingest_token"
 DEFAULT_SYNC_AT = "06:00"
 
 
@@ -62,6 +67,41 @@ def save_garmin_api_key(db: sqlite3.Connection, value: str) -> None:
 
 def clear_garmin_api_key(db: sqlite3.Connection) -> None:
     db.execute("DELETE FROM secrets WHERE secret_key=?", (GARMIN_KEY,))
+
+
+# --- ML worker token -------------------------------------------------------------------------
+
+def ml_ingest_token() -> str:
+    """Bearer token for the ML worker: ML_INGEST_TOKEN when set, else one generated once and kept in ``secrets``."""
+    if token := config.ml_ingest_token() or _secret(ML_TOKEN_KEY):
+        return token
+    from . import database
+
+    try:
+        with database.connection() as db:  # INSERT OR IGNORE: two first requests can't end up with different tokens
+            db.execute("INSERT OR IGNORE INTO secrets(secret_key,value) VALUES(?,?)", (ML_TOKEN_KEY, secrets.token_urlsafe(32)))
+    except sqlite3.Error:  # database not migrated yet
+        return ""
+    return _secret(ML_TOKEN_KEY)
+
+
+def write_ml_token_file() -> Path:
+    """Write the token next to the database, where the worker container reads it from the shared volume.
+
+    Mode 0640: owner and group only (the worker joins the app's group in docker-compose.yml).
+    Written to a temporary file and renamed, so a reader never sees a half-written token.
+    """
+    from . import database
+
+    path = database.DB_PATH.parent / ML_TOKEN_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{ML_TOKEN_FILE}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(ml_ingest_token())
+    os.chmod(tmp, 0o640)  # os.open's mode only applies to new files; on Windows this is a no-op
+    os.replace(tmp, path)
+    return path
 
 
 # --- sync time and timezone ------------------------------------------------------------------
