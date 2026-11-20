@@ -79,6 +79,28 @@ function useLiveMutation(fn, invalidate) {
 const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'recovery', 'journey', 'achievements']
 
 export const useSync = () => useLiveMutation(body => request('/api/sync', { method: 'POST', body }), ALL_DATA)
+/** Background sync (onboarding): start it, then poll its progress every second while it runs. */
+export const useStartSync = () => {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: body => request('/api/sync/start', { method: 'POST', body }),
+    // The response is the fresh "running" snapshot; seeding it restarts polling after a retry.
+    onSuccess: state => client.setQueryData(['sync', 'progress'], state),
+  })
+}
+export const useSyncProgress = enabled => {
+  const client = useQueryClient()
+  return useQuery({
+    queryKey: ['sync', 'progress'],
+    queryFn: async ({ signal }) => {
+      const state = await request('/api/sync/progress', { signal })
+      if (!state.running) await Promise.all(ALL_DATA.map(prefix => client.invalidateQueries({ queryKey: [prefix] })))
+      return state
+    },
+    enabled,
+    refetchInterval: query => (query.state.data?.running === false ? false : 1000),
+  })
+}
 export const useStepsBackfill = () => useLiveMutation(() => request('/api/sync/steps', { method: 'POST', body: {} }), ['settings', 'journey', 'today', 'achievements', 'journal'])
 export const useSavePreferences = () =>
   useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today'])
