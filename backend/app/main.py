@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
-from . import config, scheduler
+from . import auth, config, scheduler
 from .api import ROUTERS
 from .database import init_db
 from .observability import configure_logging, logger
@@ -39,6 +39,7 @@ class SPAStaticFiles(StaticFiles):
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
+    auth.reset_password_if_requested()
     task = scheduler.start()
     yield
     if task:
@@ -52,6 +53,8 @@ def create_app() -> FastAPI:
         description="Private, local-first Garmin analytics: journal, training, recovery and the step expedition.",
         lifespan=lifespan,
     )
+    # Added first so it runs inside CORS (preflights and 401s still get CORS headers) and diagnostics.
+    app.middleware("http")(auth.require_session)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],

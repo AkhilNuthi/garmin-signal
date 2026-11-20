@@ -99,6 +99,26 @@ When a home is set, `/api/journey` adds:
 - `next_geo_milestone`
 - landmarks that are great-circle distances to real cities
 
+## Local password (optional)
+
+Off by default. Once a password is set, every `/api/*` request needs a session cookie, otherwise it returns **401** `{"detail": "Sign in to continue."}`. Exceptions:
+- `GET /api/health`, `GET /api/auth/status` and `POST /api/auth/login` stay open.
+- `/api/v1/*` also accepts `Authorization: Bearer <ML_INGEST_TOKEN>`, so the forecasting worker keeps working. The token opens nothing outside `/api/v1`.
+- The frontend's static files are always served; the app shows a lock screen.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/auth/status` | `{enabled, authenticated}`. `authenticated` is `true` when no password is set or this browser is signed in. |
+| `POST` | `/api/auth/login` | Body `{"password": "…"}`. Sets the session cookie. **401** for a wrong password, **409** when no password is set, **429** with `Retry-After` while locked out. |
+| `POST` | `/api/auth/logout` | Clears the session cookie. |
+| `PUT` | `/api/auth/password` | Body `{"current_password"?: "…", "new_password": "…"}` (at least 8 characters). Sets or changes the password; `current_password` is required once one is set (**403** if wrong). Signs out every other browser and returns a fresh cookie to this one. |
+| `DELETE` | `/api/auth/password` | Body `{"current_password": "…"}`. Turns the password off (**403** if wrong). |
+
+- The password is stored as a salted scrypt hash in the local `secrets` table.
+- The session cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days. It is HMAC-signed with a random key kept in the database, so restarts keep you signed in.
+- After 5 wrong passwords in a row, sign-in is locked for 30 seconds, then 60, 120 and so on, up to an hour. A correct password resets the counter.
+- **Forgotten password:** start the app once with `SIGNAL_RESET_PASSWORD=1` (in `.env`, or `docker compose run -e SIGNAL_RESET_PASSWORD=1 …`). This removes the password and logs a warning. Remove the variable again afterwards, otherwise every restart turns the password off.
+
 ## ML service hooks (v1)
 
 | Method | Path | Purpose |

@@ -7,12 +7,15 @@ Reads go straight to SQLite so every request sees the latest value.
 from __future__ import annotations
 
 import json
+import secrets
 import sqlite3
 from typing import Any
 
 from . import config
 
 GARMIN_KEY = "garmin_personal_api_key"
+PASSWORD_KEY = "app_password_hash"
+SESSION_KEY = "session_signing_key"
 DEFAULT_SYNC_AT = "06:00"
 
 
@@ -62,6 +65,37 @@ def save_garmin_api_key(db: sqlite3.Connection, value: str) -> None:
 
 def clear_garmin_api_key(db: sqlite3.Connection) -> None:
     db.execute("DELETE FROM secrets WHERE secret_key=?", (GARMIN_KEY,))
+
+
+# --- local password (hashing and sessions live in app.auth) ----------------------------------
+
+def password_hash() -> str:
+    """The stored scrypt hash of the app password; empty when no password is set."""
+    return _secret(PASSWORD_KEY)
+
+
+def save_password_hash(db: sqlite3.Connection, value: str) -> None:
+    db.execute(
+        "INSERT INTO secrets(secret_key,value) VALUES(?,?) "
+        "ON CONFLICT(secret_key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP",
+        (PASSWORD_KEY, value),
+    )
+
+
+def clear_password(db: sqlite3.Connection) -> None:
+    db.execute("DELETE FROM secrets WHERE secret_key=?", (PASSWORD_KEY,))
+
+
+def session_signing_key() -> str:
+    """Random key that signs session cookies. Created once and stored, so sessions survive restarts."""
+    from . import database
+
+    key = _secret(SESSION_KEY)
+    if not key:
+        with database.connection() as db:
+            db.execute("INSERT OR IGNORE INTO secrets(secret_key,value) VALUES(?,?)", (SESSION_KEY, secrets.token_hex(32)))
+        key = _secret(SESSION_KEY)
+    return key
 
 
 # --- sync time and timezone ------------------------------------------------------------------

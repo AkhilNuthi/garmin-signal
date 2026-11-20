@@ -43,3 +43,8 @@ def ml_ingest_token() -> str:
 def app_timezone() -> str:
     """APP_TIMEZONE from the environment (e.g. ``Asia/Kolkata``); see settings_store for the effective value."""
     return os.getenv("APP_TIMEZONE", "").strip()
+
+
+def reset_password_requested() -> bool:
+    """SIGNAL_RESET_PASSWORD=1 at startup turns the app password off (forgotten-password recovery)."""
+    return os.getenv("SIGNAL_RESET_PASSWORD", "").strip().lower() in ("1", "true", "yes")
