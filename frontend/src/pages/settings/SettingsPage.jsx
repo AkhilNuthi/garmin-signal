@@ -10,6 +10,7 @@ import { todayISO } from '../../lib/dates.js'
 import { browserTimezone, timezoneOptions } from '../../lib/timezones.js'
 import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/format.js'
 import page from '../page.module.css'
+import { PasswordCard } from './PasswordCard.jsx'
 import styles from './settings.module.css'
 
 const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', steps: 'Lifetime steps' }
@@ -42,6 +43,7 @@ export default function SettingsPage() {
             <HomeCard live={settings.data.live_configured} />
             <AppearanceCard />
             <PrivacyCard settings={settings.data} />
+            <PasswordCard />
           </div>
         </div>
       )}
