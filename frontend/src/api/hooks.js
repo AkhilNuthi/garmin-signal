@@ -82,6 +82,9 @@ export const useSync = () => useLiveMutation(body => request('/api/sync', { meth
 export const useStepsBackfill = () => useLiveMutation(() => request('/api/sync/steps', { method: 'POST', body: {} }), ['settings', 'journey', 'today', 'achievements', 'journal'])
 export const useSavePreferences = () =>
   useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today'])
+export const useConnect = () =>
+  useLiveMutation(apiKey => request('/api/connection', { method: 'PUT', body: { api_key: apiKey } }), ['settings'])
+export const useDisconnect = () => useLiveMutation(() => request('/api/connection', { method: 'DELETE' }), ['settings'])
 export const useSaveHome = () =>
   useLiveMutation(query => request('/api/home', { method: 'PUT', body: { query }, params: { mode: 'live' } }), ['home', 'journey', 'today'])
 export const useClearHome = () =>

@@ -1,0 +1,60 @@
+.shell {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(60rem 30rem at 10% -10%, var(--accent-soft), transparent 60%),
+    var(--bg);
+}
+
+.panel {
+  width: min(560px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: clamp(20px, 5vw, 40px);
+  box-shadow: 0 20px 60px -30px rgb(0 0 0 / 0.25);
+}
+
+.brand { display: flex; align-items: center; gap: 8px; font: 700 18px var(--font-heading); color: var(--ink); }
+.brandMark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); }
+.brandDot { color: var(--accent-strong); }
+
+.dots { display: flex; gap: 6px; list-style: none; margin: 22px 0 0; padding: 0; flex-wrap: wrap; }
+.dots li { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--surface-2); }
+.dots li > span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-sunken); font: 600 11px var(--font-mono); }
+.dotActive { color: var(--ink) !important; background: var(--accent-soft) !important; }
+.dotActive > span { background: var(--accent) !important; color: var(--accent-ink); }
+.dotDone > span { background: transparent !important; color: var(--accent-strong); }
+
+.body { display: grid; gap: 16px; margin-top: 24px; }
+.title { margin: 0; font: 700 clamp(24px, 4vw, 30px)/1.15 var(--font-heading); color: var(--ink); letter-spacing: -0.02em; }
+.lead { margin: 0; color: var(--ink-2); font-size: 15px; line-height: 1.55; }
+.fine { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.error { margin: 0; color: var(--status-critical); font-size: 13px; }
+
+.promises, .tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.promises li, .tasks li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--ink-2); line-height: 1.45; }
+.promises svg, .tasks svg { flex: none; margin-top: 2px; color: var(--accent-strong); }
+.promises b { color: var(--ink); }
+
+.howto { margin: 0; padding-left: 20px; display: grid; gap: 8px; color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+.howto a { color: var(--accent-strong); font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
+
+.keyRow { display: flex; gap: 6px; }
+.keyRow input { flex: 1; min-width: 0; font-family: var(--font-mono); }
+
+.actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+
+.tasks li { padding: 12px; border-radius: var(--radius-md); background: var(--surface-2); }
+.tasks span { display: grid; gap: 2px; }
+.tasks b { color: var(--ink); font-weight: 600; }
+.tasks small { color: var(--muted); font-size: 12px; }
+.task_waiting svg { color: var(--line-strong); }
+.task_error svg { color: var(--status-critical); }
+.task_done svg { color: var(--status-good); }
+
+.spinIcon, .spin svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinIcon, .spin svg { animation: none; } }

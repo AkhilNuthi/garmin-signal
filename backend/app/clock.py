@@ -4,12 +4,12 @@ from __future__ import annotations
 from datetime import date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import config
+from . import settings_store
 
 
 def now() -> datetime:
     """Timezone-aware current time in APP_TIMEZONE (the machine's local zone when unset)."""
-    tz_name = config.app_timezone()
+    tz_name = settings_store.app_timezone()
     if tz_name:
         try:
             return datetime.now(ZoneInfo(tz_name))
@@ -19,7 +19,7 @@ def now() -> datetime:
 
 
 def today() -> date:
-    tz_name = config.app_timezone()
+    tz_name = settings_store.app_timezone()
     if tz_name:
         try:
             return datetime.now(ZoneInfo(tz_name)).date()

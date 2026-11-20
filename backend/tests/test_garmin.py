@@ -29,7 +29,7 @@ def test_missing_key_fails_before_network():
     try:
         client.access_token()
     except Exception as exc:
-        assert "GARMIN_PERSONAL_API_KEY" in str(exc)
+        assert "Connect your Garmin account" in str(exc)
     else:
         raise AssertionError("Expected an error when no Personal API key is set")
 

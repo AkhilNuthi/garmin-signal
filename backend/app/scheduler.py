@@ -1,8 +1,8 @@
 """Daily Garmin sync while the app is running.
 
-``SYNC_DAILY_AT`` is a local time (``HH:MM``, in ``APP_TIMEZONE``), default 06:00;
-``off`` disables it. It only runs when a Garmin key is configured. It reuses
-``run_sync``, whose lock already stops it overlapping a manual sync.
+The time comes from ``SYNC_DAILY_AT`` or the app's Settings (``HH:MM`` in the app
+timezone, default 06:00; ``off`` disables it). Runs are skipped while no Garmin key
+is configured. It reuses ``run_sync``, whose lock stops it overlapping a manual sync.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from datetime import datetime, time, timedelta
 
 from fastapi.concurrency import run_in_threadpool
 
-from . import clock, config
+from . import clock, settings_store
 from .garmin import GarminApiError, GarminClient
 from .observability import logger
 from .services import sync as sync_service
@@ -19,7 +19,7 @@ from .services import sync as sync_service
 
 def daily_time() -> time | None:
     """The configured sync time, or None when disabled. Raises ValueError for a malformed value."""
-    value = config.sync_daily_at()
+    value = settings_store.sync_daily_at()
     if value.lower() in ("off", "none", "disabled"):
         return None
     return time.fromisoformat(value)
@@ -32,6 +32,9 @@ def next_run(now: datetime, at: time) -> datetime:
 
 
 def sync_once() -> None:
+    if not settings_store.garmin_api_key():
+        logger.info("scheduled sync skipped: no Garmin key configured")
+        return
     try:
         report = sync_service.run_sync(GarminClient(), today=clock.today())
         logger.info("scheduled sync complete", extra={"rows": sum(s["rows"] for s in report.get("streams", []))})
@@ -41,25 +44,40 @@ def sync_once() -> None:
         logger.warning("scheduled sync failed: %s", exc, extra={"status_code": exc.status_code})
 
 
-async def _run_forever(at: time) -> None:
+_loop: asyncio.AbstractEventLoop | None = None
+_changed: asyncio.Event | None = None
+
+
+async def _run_forever() -> None:
+    """Sleep until the configured time, sync, repeat. A settings change wakes it to re-plan."""
+    assert _changed is not None
     while True:
-        now = clock.now()
-        await asyncio.sleep((next_run(now, at) - now).total_seconds())
-        await run_in_threadpool(sync_once)
+        try:
+            at = daily_time()
+        except ValueError:
+            logger.warning("daily sync off: the sync time must be HH:MM or 'off'")
+            at = None
+        if at is None:
+            await _changed.wait()
+        else:
+            now = clock.now()
+            logger.info("daily sync scheduled", extra={"at": at.isoformat(timespec="minutes"), "next": next_run(now, at).isoformat()})
+            try:
+                await asyncio.wait_for(_changed.wait(), timeout=(next_run(now, at) - now).total_seconds())
+            except TimeoutError:
+                await run_in_threadpool(sync_once)
+                continue
+        _changed.clear()
 
 
-def start() -> asyncio.Task | None:
-    """Start the daily loop, or return None (and say why) when it shouldn't run."""
-    if not config.garmin_api_key():
-        logger.info("daily sync off: no Garmin key configured")
-        return None
-    try:
-        at = daily_time()
-    except ValueError:
-        logger.warning("daily sync off: SYNC_DAILY_AT must be HH:MM or 'off'")
-        return None
-    if at is None:
-        logger.info("daily sync off: SYNC_DAILY_AT=off")
-        return None
-    logger.info("daily sync scheduled", extra={"at": at.isoformat(timespec="minutes"), "next": next_run(clock.now(), at).isoformat()})
-    return asyncio.create_task(_run_forever(at))
+def start() -> asyncio.Task:
+    """Start the daily loop. It always runs; each run is skipped while no Garmin key is set."""
+    global _loop, _changed
+    _loop, _changed = asyncio.get_running_loop(), asyncio.Event()
+    return asyncio.create_task(_run_forever())
+
+
+def reschedule() -> None:
+    """Re-plan after the sync time or timezone changed. Safe to call from any thread."""
+    if _loop is not None and _changed is not None and not _loop.is_closed():
+        _loop.call_soon_threadsafe(_changed.set)
