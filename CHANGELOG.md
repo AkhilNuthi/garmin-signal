@@ -2,6 +2,33 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-11-20
+
+Signal is now ready for Garmin owners who aren't developers: one-line install, setup in the browser, and no files to edit.
+
+### Added
+- **One-line installers** for Windows (PowerShell) and macOS/Linux (`install/`). They check Docker, pick a free port, start Signal and open it. Re-running one upgrades Signal and keeps your data; the uninstallers keep data unless asked.
+- **First-run setup** (`/welcome`):
+  - Connect Garmin by pasting a Personal API key, which is checked with Garmin before it's saved.
+  - Set your timezone, daily sync time and watch start date.
+  - The first two-year sync runs in the background with a progress bar (`POST /api/sync/start`, `GET /api/sync/progress`).
+- **Settings:**
+  - Replace or disconnect the Garmin key, and edit the sync schedule and timezone. Values set by environment variables show as locked.
+  - An optional **password**, with a lock screen and login backoff. `SIGNAL_RESET_PASSWORD=1` recovers a forgotten one.
+  - **Backup & restore.** Downloads never contain secrets. Restore validates the file, keeps a safety copy and keeps you connected.
+- **Update check** against the project's GitLab tags, with a dismissible banner. It can be turned off in Settings or with `SIGNAL_UPDATE_CHECK=off`.
+- **Forecasts with no setup:**
+  - The ML worker runs by default and idles until **Forecasts (beta)** is switched on in Settings.
+  - The app generates the worker token and shares it through a small `garmin-shared` volume, so the worker never sees the database.
+  - New token-protected endpoints: `GET /api/v1/ml/config` and `GET /api/v1/journey`.
+
+### Changed
+- **Secrets storage:** the Garmin key, password hash and tokens live in a new `secrets` table (schema v6), separate from preferences.
+- **Daily scheduler:** it now always runs, skips while no key is set, and re-plans when settings change.
+- **`/api/v1/export/*`** now requires the worker token.
+- **Compose:** `build: .` moved to `docker-compose.override.yml`, so `docker-compose.yml` works on its own.
+- **Docs:** the README is written for Garmin owners; developer docs moved to `docs/DEVELOPMENT.md`.
+
 ## [0.6.0] - 2026-11-20
 
 ### Added
