@@ -2,7 +2,7 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [0.6.0] - Unreleased
+## [0.6.0] - 2026-11-20
 
 ### Added
 - **Forecasts from Signal ML** (the new `garmin-signal-ml` service):
