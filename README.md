@@ -28,7 +28,7 @@ Signal opens in your browser when it's ready, usually at <http://localhost:8000>
 
 The first time you open Signal, a short setup guides you through it:
 
-1. **Connect Garmin.** Create a *Personal API key* in [Garmin Connect](https://connect.garmin.com/) on the web, then paste it into Signal. Signal checks the key with Garmin before saving it. Garmin shows the key only once, so keep a copy in a password manager.
+1. **Connect Garmin.** Create a *Personal API key* on [Garmin Connect → Settings → Personal API Token](https://connect.garmin.com/app/settings/personalApiToken), then paste it into Signal. Signal checks the key with Garmin before saving it. Garmin shows the key only once, so keep a copy in a password manager.
 2. **A few details.** Your timezone (filled in for you), when Signal should fetch new data each day, and, optionally, when you started wearing a Garmin. That date powers the Expedition.
 3. **First sync.** Signal downloads up to two years of history with a progress bar. You can start exploring while it runs.
 

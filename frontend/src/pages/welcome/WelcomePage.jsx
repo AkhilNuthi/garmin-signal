@@ -80,8 +80,8 @@ function KeyStep({ onDone }) {
       <h1 className={styles.title}>Connect your Garmin account</h1>
       <p className={styles.lead}>Signal connects with a <b>Personal API key</b> from your Garmin Connect account. It works like a read-only password for your own data.</p>
       <ol className={styles.howto}>
-        <li>Open <a href="https://connect.garmin.com/" target="_blank" rel="noreferrer">Garmin Connect <ExternalLink size={12} /></a> in your browser and sign in with the account your watch uses.</li>
-        <li>In your account settings, create a <b>Personal API key</b>.</li>
+        <li>Open <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noreferrer">Garmin Connect → Settings → Personal API Token <ExternalLink size={12} /></a> and sign in with the account your watch uses.</li>
+        <li>Create a new <b>Personal API key</b>.</li>
         <li>Copy the key and paste it below. Garmin shows it only once, so keep a copy somewhere safe, such as a password manager.</li>
       </ol>
       <Field label="Personal API key">
