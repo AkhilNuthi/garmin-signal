@@ -7,6 +7,7 @@
 #   3. Open http://localhost:8000 (change SIGNAL_PORT in .env to use another port).
 #
 # Your data lives in the "garmin-data" volume and survives upgrades and container removal.
+# The forecasting worker starts too but stays idle until you turn on Forecasts in Settings.
 services:
   garmin-signal:
     image: registry.gitlab.com/nuthi.bng43/garmin_dashboard:${SIGNAL_VERSION:-latest}
@@ -24,20 +25,22 @@ services:
     volumes:
       - garmin-data:/app/data
 
-  # Optional forecasting worker (separate repo: garmin-signal-ml). Start with:  docker compose --profile ml up -d
-  # Needs the same ML_INGEST_TOKEN in .env for both services.
+  # Forecasting worker (separate repo: garmin-signal-ml). Idle until Forecasts is on in Settings.
+  # No shared secret to set up: the app writes its token to garmin-data, mounted here read-only.
   garmin-signal-ml:
-    profiles: ["ml", "mlflow"]
     image: registry.gitlab.com/nuthi.bng43/garmin-signal-ml:${SIGNAL_ML_VERSION:-latest}
     restart: unless-stopped
     depends_on: [garmin-signal]
+    group_add: ["10001"]   # the app's group, so it can read the token file (mode 0640)
     env_file:
       - path: .env
         required: false
     environment:
       SIGNAL_API_URL: http://garmin-signal:8000
+      SIGNAL_TOKEN_FILE: /signal-data/ml_ingest_token
     volumes:
       - garmin-ml:/data
+      - garmin-data:/signal-data:ro
 
   # Optional MLflow UI over the worker's runs and registry:  docker compose --profile mlflow up -d  → http://localhost:5000
   # Pinned to the worker's MLflow version so both read the same database schema.

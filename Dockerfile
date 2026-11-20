@@ -30,7 +30,9 @@ COPY backend/requirements.txt ./requirements.txt
 RUN pip install -r requirements.txt
 
 # Run as an unprivileged user; /app/data is the only writable path (mount a volume there).
-RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin signal \
+# Fixed gid: the ML worker joins group 10001 (docker-compose.yml) to read the token file in /app/data.
+RUN groupadd --system --gid 10001 signal \
+    && useradd --system --uid 10001 --gid signal --home-dir /app --shell /usr/sbin/nologin signal \
     && mkdir -p /app/data/logs && chown -R signal:signal /app/data
 COPY --chown=signal:signal backend/app ./app
 COPY --from=web-build --chown=signal:signal /web/dist ./app/static
