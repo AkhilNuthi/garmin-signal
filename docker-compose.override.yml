@@ -1,0 +1,6 @@
+# Source-checkout only: lets `docker compose up -d --build` build the image from this repo.
+# Docker Compose merges this file into docker-compose.yml automatically. It is kept separate so
+# docker-compose.yml also works alone (no Dockerfile next to it) for people who only download it.
+services:
+  garmin-signal:
+    build: .
