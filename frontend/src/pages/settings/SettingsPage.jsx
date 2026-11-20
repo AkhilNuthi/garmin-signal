@@ -9,6 +9,7 @@ import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented, Skeleton,
 import { todayISO } from '../../lib/dates.js'
 import { browserTimezone, timezoneOptions } from '../../lib/timezones.js'
 import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/format.js'
+import { ForecastsCard } from './ForecastsCard.jsx'
 import page from '../page.module.css'
 import BackupCard from './BackupCard.jsx'
 import { PasswordCard } from './PasswordCard.jsx'
@@ -43,6 +44,7 @@ export default function SettingsPage() {
             <ExpeditionCard settings={settings.data} />
             <HomeCard live={settings.data.live_configured} />
             <AppearanceCard />
+            <ForecastsCard settings={settings.data} />
             <PrivacyCard settings={settings.data} />
             <BackupCard />
             <PasswordCard />

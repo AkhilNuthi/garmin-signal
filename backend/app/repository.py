@@ -229,6 +229,12 @@ def list_predictions(db: sqlite3.Connection, target: str | None = None, since: s
     return [dict(row) for row in db.execute(sql, (target, target, since, since))]
 
 
+def latest_prediction_at(db: sqlite3.Connection) -> str | None:
+    """When the worker last stored a prediction, as ISO 8601 UTC (SQLite's CURRENT_TIMESTAMP is UTC)."""
+    value = db.execute("SELECT MAX(created_at) FROM predictions").fetchone()[0]
+    return f"{value.replace(' ', 'T')}Z" if value else None
+
+
 def get_sync_state(db: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return {row["stream"]: dict(row) for row in db.execute("SELECT * FROM sync_state")}
 

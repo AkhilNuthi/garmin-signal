@@ -51,7 +51,7 @@ Garmin Signal v0.4 is a private athlete's journal and dashboard for a Garmin wat
 
 Light, dark and system themes are available. The Journal, Recovery and Expedition pages each have their own themed look.
 
-Forecasts come from the separate [garmin-signal-ml](../garmin-signal-ml) service (`docker compose --profile ml up -d`, with the same `ML_INGEST_TOKEN` in `.env`). It backtests every candidate on your own history and shows a model only when it clearly beats a simple baseline.
+Forecasts come from the separate [garmin-signal-ml](../garmin-signal-ml) service. It starts with `docker compose up -d` but stays idle until you turn on **Forecasts (beta)** in Settings; there is nothing to configure. It backtests every candidate on your own history and shows a model only when it clearly beats a simple baseline.
 
 Every derived number has a **Method** chip that shows how it is calculated, its evidence grade and its sources. The full write-ups, with formulas, assumptions and limitations, are in [docs/methodology](docs/methodology/README.md).
 
@@ -104,6 +104,7 @@ What the image does:
 - **One container serves everything.** The web app and the API run from a single image on one port, as a non-root user, with a built-in health check.
 - **Your data is kept safe.** It lives in the `garmin-data` volume, with automatic backups before upgrades. Logs are written to that volume and to `docker logs`.
 - **It runs on most machines.** Images are published for `linux/amd64` and `linux/arm64`, so it works on Intel/AMD PCs, Apple Silicon Macs and Raspberry Pi.
+- **Forecasts are one switch away.** A second container, `garmin-signal-ml`, waits until you turn on Forecasts in Settings. It finds the app's token on the shared volume (read-only), so you don't set any secret. `docker compose --profile mlflow up -d` adds the MLflow UI on port 5000.
 
 | Task | Command |
 | --- | --- |

@@ -79,7 +79,7 @@ def authenticated(request: Request) -> bool:
 
 def ml_bearer_ok(authorization: str | None) -> bool:
     """Does ``Authorization: Bearer <token>`` match the ML ingest token? The only place auth reads that token."""
-    token = config.ml_ingest_token()
+    token = settings_store.ml_ingest_token()
     scheme, _, supplied = (authorization or "").partition(" ")
     return bool(token) and scheme.lower() == "bearer" and hmac.compare_digest(supplied.strip().encode(), token.encode())
 

@@ -2,6 +2,7 @@
 
 Rows use the same column whitelists as the rest of the API: raw Garmin payloads and
 GPS coordinates are never included. Always live data (never the demo athlete).
+Needs the ML worker's bearer token; the web app itself never calls it.
 """
 from __future__ import annotations
 
@@ -12,8 +13,9 @@ from fastapi import APIRouter
 
 from .. import repository
 from ..database import connection
+from .deps import MLToken
 
-router = APIRouter(prefix="/api/v1/export", tags=["ml"])
+router = APIRouter(prefix="/api/v1/export", tags=["ml"], dependencies=[MLToken])
 
 EXPORT_VERSION = 1
 DATASETS = {

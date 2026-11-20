@@ -36,8 +36,8 @@ Every write endpoint returns **403** in demo mode.
 | Method and route | One-line description |
 | --- | --- |
 | `GET /api/health` | Reports that the backend is responding, with its version. |
-| `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range and per-stream sync state. |
-| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`; `null` clears a value. |
+| `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range, per-stream sync state and `forecasts` (`enabled`, `last_prediction_at`). |
+| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`, `forecasts_enabled`; `null` clears a value. |
 | `GET /api/logs?limit&level` | Recent redacted backend diagnostics, optionally filtered by severity. |
 | `GET /api/updates` | `{current, latest, available, url, checked_at, error}`. Asks GitLab (`nuthi.bng43/garmin_dashboard` releases, falling back to `vX.Y.Z` tags) with a plain GET and `User-Agent: garmin-signal/<version>`; cached 12 h (15 min after a failure), 5 s timeout. Network problems give `available: false` and a short `error`, never a 500. Off when the `check_updates` preference is `false` or `SIGNAL_UPDATE_CHECK=off` (the environment wins); then no request is made. |
 | `GET /api/backup` | Downloads a consistent snapshot of the database as `garmin-signal-backup-YYYY-MM-DD.sqlite3`. The `secrets` table (Garmin key) is emptied in the copy. |
@@ -124,10 +124,13 @@ Off by default. Once a password is set, every `/api/*` request needs a session c
 
 ## ML service hooks (v1)
 
+Routes marked *token* need `Authorization: Bearer <token>` and return 401 without it. The token is `ML_INGEST_TOKEN` when set; otherwise the app generates one on first start, keeps it in the database and writes it to `ml_ingest_token` next to the database (mode 0640) for the worker.
+
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
-| `POST` | `/api/v1/predictions` | Needs `Authorization: Bearer <ML_INGEST_TOKEN>`. Returns 503 when no token is configured and 401 when the token is wrong. |
+| `GET` | `/api/v1/ml/config` | *Token.* `{"enabled": bool}`: whether Forecasts is on in Settings. The worker polls it and idles while it is off. |
+| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | *Token.* Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
+| `POST` | `/api/v1/predictions` | *Token.* Stores a batch of forecasts. |
 | `GET` | `/api/v1/predictions?target=&since=` | Stored predictions. |
 
 `POST /api/v1/predictions` body:
