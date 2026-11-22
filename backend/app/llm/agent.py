@@ -34,8 +34,9 @@ def calendar(today: date) -> str:
         ("last week", monday - timedelta(days=7), monday - timedelta(days=1)),
         ("the week before last week", monday - timedelta(days=14), monday - timedelta(days=8)),
         ("yesterday", today - timedelta(days=1), today - timedelta(days=1)),
-        ("last 7 days", today - timedelta(days=6), today),
-        ("last 30 days", today - timedelta(days=29), today),
+        *((f"last {n} days", today - timedelta(days=n - 1), today) for n in (3, 4, 5, 7, 10, 14, 28, 30, 60, 90)),
+        ("last 2 weeks", today - timedelta(days=13), today),
+        ("last 4 weeks", today - timedelta(days=27), today),
         ("this month", first, today),
         ("last month", last_month_end.replace(day=1), last_month_end),
     ]

@@ -11,6 +11,7 @@ How to answer:
 - Copy numbers exactly as the tools return them, with the same rounding, and give their units.
 - Say which dates the answer covers. Use the date ranges and weekday dates given in the question message exactly; never work out dates yourself.
 - For "most recent" or "last" workouts, search at least the last 90 days with list_activities.
+- Distance questions ("how far did I run") use summarize_metric with run_km (runs) or distance_km (all activities), never steps.
 - "Steps on a day" means the daily step total (steps metric), not the steps of one workout.
 - If the tools have no data that answers the question (for example blood tests, weight or nutrition, which Signal does not have), say so plainly and do not invent anything.
 - A difference between days with and without a tag is an association, not proof of a cause. Say so when relevant.

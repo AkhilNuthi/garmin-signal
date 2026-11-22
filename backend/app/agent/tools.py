@@ -29,12 +29,12 @@ MAX_WINDOW_DAYS = 366
 
 Metric = Literal[
     "hrv_ms", "resting_hr", "sleep_score", "sleep_hours", "body_battery", "stress",
-    "steps", "training_load", "active_minutes", "mood", "energy",
+    "steps", "training_load", "active_minutes", "run_km", "distance_km", "mood", "energy",
 ]
 METRIC_HELP = (
     "hrv_ms (nightly HRV, ms), resting_hr (bpm), sleep_score (0-100), sleep_hours, body_battery (daily high, 0-100), "
     "stress (daily average, 0-100), steps, training_load (sum of the day's activity loads), active_minutes (sum of the "
-    "day's activity minutes), mood and energy (journal, 1-5)"
+    "day's activity minutes), run_km (km run that day, Run activities only), distance_km (km over all activities that day), mood and energy (journal, 1-5)"
 )
 _DAILY_COLUMN = {"hrv_ms": "hrv_ms", "resting_hr": "resting_hr", "sleep_score": "sleep_score", "body_battery": "body_battery",
                  "stress": "stress"}
@@ -156,14 +156,16 @@ def series(source: DataSource, metric: str, start: date, end: date) -> list[dict
         values = {r["metric_date"]: r["sleep_seconds"] / 3600 for r in source.daily(lo, hi) if r.get("sleep_seconds")}
     elif metric == "steps":
         values = {r["step_date"]: r["steps"] for r in source.step_days(lo, hi) if r.get("steps") is not None}
-    elif metric in ("training_load", "active_minutes"):
+    elif metric in ("training_load", "active_minutes", "run_km", "distance_km"):
         days = set(_days(start, end))
         values = dict.fromkeys(days, 0.0)  # a day without activities counts as zero
         for a in source.activities(lo, hi):
             if metric == "training_load":
                 values[a["start_date"]] += a.get("training_load") or 0
-            else:
+            elif metric == "active_minutes":
                 values[a["start_date"]] += (a.get("duration_seconds") or 0) / 60
+            elif metric == "distance_km" or a.get("sport") == "Run":
+                values[a["start_date"]] += (a.get("distance_meters") or 0) / 1000
         values = {d: v for d, v in values.items() if d <= clock.today().isoformat()}
     elif metric in ("mood", "energy"):
         values = {e["date"]: e[metric] for e in source.entries(lo, hi) if e.get(metric) is not None}
