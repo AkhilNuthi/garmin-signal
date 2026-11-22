@@ -45,6 +45,12 @@ def settings() -> dict[str, Any]:
             "data_range": repository.data_range(db),
             "sync": sync,
             "forecasts": {"enabled": settings_store.forecasts_enabled(), "last_prediction_at": repository.latest_prediction_at(db)},
+            "weather_enabled": settings_store.weather_enabled(),
+            "assistant": {
+                "provider": settings_store.llm_provider(),
+                "models": {p: settings_store.llm_model(p) for p in ("ollama", "anthropic")},
+                "anthropic_key_source": settings_store.anthropic_key_source(),
+            },
         }
 
 

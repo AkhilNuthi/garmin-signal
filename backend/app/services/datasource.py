@@ -22,6 +22,7 @@ class DataSource(Protocol):
     def results(self) -> list[dict[str, Any]]: ...
     def preferences(self) -> dict[str, Any]: ...
     def home(self, outlines: bool = False) -> dict[str, Any] | None: ...
+    def weather(self, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]: ...
 
 
 class LiveSource:
@@ -59,6 +60,10 @@ class LiveSource:
         with connection() as db:
             return repository.get_home(db, outlines=outlines)
 
+    def weather(self, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
+        with connection() as db:
+            return repository.list_weather(db, start, end)
+
 
 def _between(rows: list[dict[str, Any]], key: str, start: str | None, end: str | None) -> list[dict[str, Any]]:
     return [r for r in rows if (start is None or r[key] >= start) and (end is None or r[key] <= end)]
@@ -93,6 +98,9 @@ class DemoSource:
 
     def home(self, outlines: bool = False) -> dict[str, Any] | None:
         return None  # the synthetic athlete has no home; the Expedition falls back to generic landmarks
+
+    def weather(self, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
+        return _between(self._data.weather, "obs_date", start, end)
 
 
 def get_source(mode: str, today: date) -> DataSource:

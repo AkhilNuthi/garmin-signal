@@ -127,6 +127,8 @@ def run_sync(client: GarminClient, *, today: date, full: bool = False, days: int
         _sync_wellness(client, starts["wellness"], today),
         _sync_vo2max(client, starts["vo2max"], today),
     ]
+    if weather_report := sync_weather(today):
+        reports.append(weather_report)
     by_stream = {r.stream: r for r in reports}
     logger.info("Garmin sync completed", extra={"activities": by_stream["activities"].rows, "daily_records": by_stream["wellness"].rows})
     return {
@@ -193,6 +195,41 @@ def _sync_vo2max(client: GarminClient, start: date, today: date) -> StreamReport
         with connection() as db:
             repository.record_sync(db, "vo2max", error=str(exc))
         logger.warning("VO2 max sync skipped", extra={"stream": "vo2max", "status_code": exc.status_code})
+    return report
+
+
+def sync_weather(today: date, *, get: Any = None) -> StreamReport | None:
+    """Hourly home-city weather from Open-Meteo, when switched on. A failure is logged, never raised."""
+    from .. import settings_store
+    from . import weather
+
+    if not settings_store.weather_enabled():
+        return None
+    with connection() as db:
+        home = repository.get_home(db)
+        last = repository.last_weather_date(db)
+        first_activity = db.execute("SELECT MIN(start_date) FROM activities").fetchone()[0]
+    if not home or home.get("lat") is None:
+        return None
+    floor = today - timedelta(days=730)
+    if last:
+        start = date.fromisoformat(last) - timedelta(days=2)
+    else:
+        start = date.fromisoformat(first_activity) if first_activity else today - timedelta(days=DEFAULT_DAYS)
+    start = max(start, floor)
+    report = StreamReport("weather", start.isoformat(), today.isoformat())
+    try:
+        kwargs = {"get": get} if get else {}
+        rows = weather.fetch(home["lat"], home["lon"], start, today, today=today, timezone=settings_store.app_timezone() or "auto", **kwargs)
+        with connection() as db:
+            report.rows = repository.upsert_weather(db, rows)
+            repository.record_sync(db, "weather", synced_through=today.isoformat(), rows=report.rows)
+    except weather.WeatherError as exc:
+        report.error = str(exc)
+        report.skipped_sources.append("weather")
+        with connection() as db:
+            repository.record_sync(db, "weather", error=str(exc))
+        logger.warning("weather sync skipped", extra={"stream": "weather", "error_type": type(exc).__name__})
     return report
 
 
