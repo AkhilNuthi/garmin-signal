@@ -56,8 +56,9 @@
   max-width: min(80%, 620px);
   padding: 9px 14px;
   border-radius: var(--radius-md) var(--radius-md) 4px var(--radius-md);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--surface-sunken);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
 }
 
 .answer {
