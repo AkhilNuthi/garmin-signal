@@ -1,0 +1,299 @@
+import threading
+from types import SimpleNamespace
+
+import pytest
+
+from app import settings_store
+from app.api import routes_ask
+from app.llm import agent, grounding
+from app.llm.anthropic_provider import AnthropicProvider
+from app.llm.base import ToolCall, Turn
+from app.llm.ollama_provider import OllamaProvider
+
+COMPARE = {"metric": "sleep_score", "a_start": "2026-11-03", "a_end": "2026-11-09", "b_start": "2026-11-10", "b_end": "2026-11-16"}
+
+
+class FakeSession:
+    def __init__(self, script, log):
+        self.script, self.log = list(script), log
+
+    def _next(self):
+        return self.script.pop(0)
+
+    def send_user(self, text):
+        self.log.append(("user", text))
+        return self._next()
+
+    def send_tool_results(self, results):
+        self.log.append(("tools", [(r.call.name, r.content, r.is_error) for r in results]))
+        return self._next()
+
+
+class FakeProvider:
+    name, model, privacy = "fake", "fake-1", "local"
+
+    def __init__(self, script):
+        self.script, self.log = script, []
+
+    def start(self, system, tools):
+        self.system, self.tools = system, tools
+        return FakeSession(self.script, self.log)
+
+    def complete(self, system, user):
+        self.log.append(("complete", user))
+        return self.script.pop(0)
+
+    def status(self):
+        return {"reachable": True, "error": None}
+
+
+def call(name, args, id_="c1"):
+    return Turn(text="", tool_calls=[ToolCall(id_, name, args)], stop="tool_use", usage={"input_tokens": 10, "output_tokens": 5})
+
+
+def test_agent_calls_tools_feeds_results_back_and_verifies(frozen_today):
+    provider = FakeProvider([
+        call("compare_periods", COMPARE),
+        Turn(text="Your sleep score averaged 70.0 this week, down 9.2% from 77.1.", usage={"input_tokens": 20, "output_tokens": 9}),
+    ])
+    result = agent.ask("How did I sleep this week vs last?", "demo", provider)
+    assert result["sources"] == [{"tool": "compare_periods", "args": COMPARE, "ok": True}]
+    assert result["grounding"] == {"checked": 3, "unsupported": [], "verified": True}
+    tools_message = provider.log[1]
+    assert tools_message[0] == "tools" and tools_message[1][0][1]["b"]["mean"] == 70.0
+    assert result["usage"] == {"input_tokens": 30, "output_tokens": 14} and result["rounds"] == 1
+    assert "2026-11-17" in provider.log[0][1]
+
+
+def test_made_up_number_triggers_one_repair(frozen_today):
+    provider = FakeProvider([
+        call("compare_periods", COMPARE),
+        Turn(text="Your sleep score averaged 88.5 this week."),
+        Turn(text="Your sleep score averaged 70.0 this week."),
+    ])
+    result = agent.ask("How did I sleep?", "demo", provider)
+    assert "88.5" in provider.log[2][1] and result["answer"].endswith("70.0 this week.")
+    assert result["grounding"]["verified"] and result["grounding"]["repaired"]
+
+
+def test_unrepaired_answer_is_marked_unverified(frozen_today):
+    provider = FakeProvider([Turn(text="You ran 42 km."), Turn(text="You ran 42 km.")])
+    result = agent.ask("How far did I run?", "demo", provider)
+    assert result["grounding"]["verified"] is False and result["grounding"]["unsupported"] == ["42"]
+
+
+def test_bad_tool_arguments_return_an_error_result(frozen_today):
+    provider = FakeProvider([call("summarize_metric", {"metric": "glucose", "start": "2026-11-01", "end": "2026-11-07"}),
+                             Turn(text="Signal has no glucose data.")])
+    result = agent.ask("What was my glucose?", "demo", provider)
+    assert result["sources"][0]["ok"] is False
+    assert provider.log[1][1][0][2] is True  # is_error sent back to the model
+
+
+def test_loop_stops_after_max_rounds(frozen_today):
+    provider = FakeProvider([call("get_today", {}, f"c{i}") for i in range(agent.MAX_ROUNDS + 1)])
+    result = agent.ask("Loop forever", "demo", provider)
+    assert result["rounds"] == agent.MAX_ROUNDS and result["answer"] == agent.GAVE_UP
+
+
+def test_refusal_gets_a_polite_fixed_answer(frozen_today):
+    result = agent.ask("Something odd", "demo", FakeProvider([Turn(text="", stop="refused")]))
+    assert result["answer"] == agent.REFUSED
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("On 2026-11-10 you slept well", []),
+    ("Between 10–16 Nov 2026 you walked", []),
+    ("Nov 3 to Nov 9", []),
+    ("1. Steps\n2. Sleep", []),
+    ("You averaged 10,577 steps", [10577.0]),
+    ("Pace 4:50 per km", [290]),
+    ("down 9.2% (−7.1 points)", [9.2, 7.1]),
+    ("one of 2 runs, scored out of 100", []),
+])
+def test_numbers_in_text(text, expected):
+    assert [v for _, v, _ in grounding.numbers_in_text(text)] == expected
+
+
+def test_unit_conversions_count_as_support():
+    evidence = [{"sleep_seconds": 26640, "distance_meters": 12100, "average_speed": 3.33, "share": 0.42}]
+    assert grounding.check("7.4 hours, 12.1 km at 5:00 per km, 42% of the time", evidence)["verified"]
+
+
+# --- providers --------------------------------------------------------------------------------
+
+class FakeHTTP:
+    def __init__(self, status, payload):
+        self.status_code, self.payload, self.text = status, payload, str(payload)
+
+    def json(self):
+        return self.payload
+
+    def raise_for_status(self):
+        pass
+
+
+def test_ollama_parses_tool_calls_and_strips_thinking(monkeypatch):
+    sent = {}
+
+    def post(url, json, timeout):
+        sent.update(json)
+        return FakeHTTP(200, {"message": {"role": "assistant", "content": "<think>hmm</think>",
+                                          "tool_calls": [{"function": {"name": "get_today", "arguments": {}}}]},
+                              "prompt_eval_count": 50, "eval_count": 7})
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
+    provider = OllamaProvider("qwen3:8b", "http://ollama:11434")
+    from app.agent.tools import TOOLS
+    turn = provider.start("sys", [TOOLS["get_today"]]).send_user("hi")
+    assert turn.stop == "tool_use" and turn.tool_calls[0].name == "get_today" and turn.text == ""
+    assert turn.usage == {"input_tokens": 50, "output_tokens": 7}
+    assert sent["tools"][0]["function"]["name"] == "get_today" and sent["options"]["num_ctx"] >= 8192
+
+
+def test_ollama_unreachable_is_provider_unavailable(monkeypatch):
+    import requests
+
+    def post(*a, **k):
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
+    from app.llm.base import ProviderUnavailable
+    with pytest.raises(ProviderUnavailable, match="ollama pull"):
+        OllamaProvider("qwen3:8b", "http://x").complete("s", "u")
+
+
+def _claude_response(content, stop):
+    return SimpleNamespace(content=content, stop_reason=stop,
+                           usage=SimpleNamespace(input_tokens=11, output_tokens=3, cache_read_input_tokens=0, cache_creation_input_tokens=0))
+
+
+def test_anthropic_maps_stop_reasons_and_keeps_content_unchanged():
+    calls = []
+    tool_use = SimpleNamespace(type="tool_use", id="tu_1", name="get_today", input={})
+    thinking = SimpleNamespace(type="thinking", thinking="")
+    responses = [_claude_response([thinking, tool_use], "tool_use"),
+                 _claude_response([SimpleNamespace(type="text", text="Done.")], "end_turn"),
+                 _claude_response([], "refusal")]
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return responses.pop(0)
+
+    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+    provider = AnthropicProvider("claude-opus-5-5", "", client=client)
+    session = provider.start("system", [])
+    first = session.send_user("hi")
+    assert first.stop == "tool_use" and first.tool_calls[0].id == "tu_1"
+    assert session.messages[1]["content"][0] is thinking  # passed back exactly as received
+    from app.llm.base import ToolResult
+    assert session.send_tool_results([ToolResult(first.tool_calls[0], {"x": 1})]).stop == "done"
+    assert calls[1]["messages"][2]["content"][0]["tool_use_id"] == "tu_1"
+    assert calls[0]["fallbacks"] == "default" and "thinking" not in calls[0] and "temperature" not in calls[0]
+    assert calls[0]["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert session.send_user("again").stop == "refused"
+
+
+def test_anthropic_without_key_is_unavailable():
+    from app.llm.base import ProviderUnavailable
+    with pytest.raises(ProviderUnavailable):
+        AnthropicProvider("claude-opus-5-5", "")
+
+
+# --- API --------------------------------------------------------------------------------------
+
+def test_ask_endpoint_answers_with_the_configured_provider(client, frozen_today, monkeypatch):
+    provider = FakeProvider([call("summarize_metric", {"metric": "steps", "start": "2026-11-10", "end": "2026-11-16"}),
+                             Turn(text="You took 7 days of steps.")])
+    monkeypatch.setattr(routes_ask, "get_provider", lambda: provider)
+    data = client.post("/api/ask?mode=demo", json={"question": "Steps this week?"}).json()
+    assert data["provider"] == "fake" and data["sources"][0]["tool"] == "summarize_metric" and data["grounding"]["verified"]
+
+
+def test_ask_is_503_when_switched_off(client, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "off")
+    response = client.post("/api/ask", json={"question": "hi"})
+    assert response.status_code == 503 and "switched off" in response.json()["detail"]
+
+
+def test_ask_is_503_when_claude_has_no_key(client, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert client.post("/api/ask", json={"question": "hi"}).status_code == 503
+
+
+def test_ask_is_409_while_another_question_runs(client, monkeypatch):
+    lock = threading.Lock()
+    lock.acquire()
+    monkeypatch.setattr(routes_ask, "_busy", lock)
+    assert client.post("/api/ask", json={"question": "hi"}).status_code == 409
+
+
+def test_status_reports_privacy_and_defaults(client, monkeypatch):
+    monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": False, "error": "not running"})
+    data = client.get("/api/llm/status").json()
+    assert data["provider"] == "ollama" and data["model"] == "qwen3:8b" and data["privacy"] == "local"
+
+
+def test_provider_and_model_preferences(client):
+    settings = client.put("/api/preferences", json={"llm_provider": "anthropic", "anthropic_model": "claude-haiku-5-5"}).json()
+    assert settings["assistant"]["provider"] == "anthropic" and settings["assistant"]["models"]["anthropic"] == "claude-haiku-5-5"
+    assert client.put("/api/preferences", json={"llm_provider": "gpt"}).status_code == 422
+
+
+def test_saving_a_bad_claude_key_is_rejected(client, monkeypatch):
+    from app.llm.base import ProviderUnavailable
+
+    def reject(key):
+        raise ProviderUnavailable("Claude rejected that API key.")
+
+    monkeypatch.setattr(routes_ask, "verify_key", reject)
+    assert client.put("/api/llm/anthropic-key", json={"key": "sk-ant-" + "x" * 30}).status_code == 400
+    monkeypatch.setattr(routes_ask, "verify_key", lambda key: None)
+    assert client.put("/api/llm/anthropic-key", json={"key": "sk-ant-" + "x" * 30}).json()["anthropic_key_source"] == "app"
+    assert settings_store.anthropic_api_key().startswith("sk-ant-")
+    assert client.delete("/api/llm/anthropic-key").status_code == 204 and settings_store.anthropic_key_source() is None
+
+
+def test_demo_only_mode_is_read_only_and_never_uses_claude(client, monkeypatch, frozen_today):
+    monkeypatch.setenv("SIGNAL_DEMO_ONLY", "1")
+    assert client.put("/api/preferences", json={"weather_enabled": True}).status_code == 403
+    assert client.get("/api/backup").status_code == 403
+    assert client.get("/api/agent/token").status_code == 403
+    assert client.get("/api/today?mode=live").json()["journey"]["configured"] is True  # served from the demo athlete
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    monkeypatch.setattr(routes_ask, "get_provider", lambda: SimpleNamespace(name="anthropic"))
+    response = client.post("/api/ask?mode=live", json={"question": "hi"})
+    assert response.status_code == 503 and "local model" in response.json()["detail"]
+
+
+def test_ollama_model_without_tools_gets_a_clear_message(monkeypatch):
+    from app.llm.base import ProviderUnavailable
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post",
+                        lambda *a, **k: FakeHTTP(400, {"error": "registry.ollama.ai/library/llama3:latest does not support tools"}))
+    with pytest.raises(ProviderUnavailable, match="can't call tools"):
+        OllamaProvider("llama3", "http://x").start("s", []).send_user("hi")
+
+
+def test_calendar_gives_monday_to_sunday_weeks():
+    from datetime import date
+
+    text = agent.calendar(date(2026, 11, 17))  # a Tuesday
+    assert "- last week: 2026-11-09 to 2026-11-15" in text
+    assert "- the week before last week: 2026-11-02 to 2026-11-08" in text
+    assert "- last month: 2026-10-01 to 2026-10-31" in text
+
+
+def test_thinking_models_run_with_thinking_off(monkeypatch):
+    bodies = []
+
+    def post(url, json, timeout):
+        if url.endswith("/api/show"):
+            return FakeHTTP(200, {"capabilities": ["completion", "tools", "thinking"]})
+        bodies.append(json)
+        return FakeHTTP(200, {"message": {"role": "assistant", "content": "ok"}})
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
+    OllamaProvider("qwen3:8b", "http://x").complete("s", "u")
+    assert bodies[0]["think"] is False

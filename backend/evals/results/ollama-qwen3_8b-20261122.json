@@ -1,0 +1,1110 @@
+{
+  "summary": {
+    "provider": "ollama",
+    "model": "qwen3:8b",
+    "n": 31,
+    "errors": 0,
+    "tool_selection_pct": 100.0,
+    "correct_pct": 93.5,
+    "grounded_pct": 100.0,
+    "latency_p50_ms": 8540,
+    "mean_rounds": 0.84,
+    "usd_per_question": null,
+    "by_category": {
+      "aggregate": 80.0,
+      "compare": 100.0,
+      "lookup": 100.0,
+      "tag": 100.0,
+      "trend": 100.0,
+      "unanswerable": 100.0
+    }
+  },
+  "items": [
+    {
+      "id": "rhr-yesterday",
+      "category": "lookup",
+      "question": "What was my resting heart rate yesterday?",
+      "answer": "Your resting heart rate yesterday was 54 bpm.",
+      "tools": [
+        "get_day"
+      ],
+      "sources": [
+        {
+          "tool": "get_day",
+          "args": {
+            "day": "2026-11-16"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 11057,
+      "usage": {
+        "input_tokens": 7532,
+        "output_tokens": 41
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "steps-sunday",
+      "category": "lookup",
+      "question": "How many steps did I take on Sunday?",
+      "answer": "You took 11,996 steps on Sunday.",
+      "tools": [
+        "get_daily_series"
+      ],
+      "sources": [
+        {
+          "tool": "get_daily_series",
+          "args": {
+            "metric": "steps",
+            "start": "2026-11-15",
+            "end": "2026-11-15"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 7802,
+      "usage": {
+        "input_tokens": 6683,
+        "output_tokens": 65
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "hrv-last-night",
+      "category": "lookup",
+      "question": "What was my HRV last night?",
+      "answer": "Last night's HRV was 51 ms, which is balanced.",
+      "tools": [
+        "get_day"
+      ],
+      "sources": [
+        {
+          "tool": "get_day",
+          "args": {
+            "day": "2026-11-17"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 7260,
+      "usage": {
+        "input_tokens": 7516,
+        "output_tokens": 45
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "sleep-nov12",
+      "category": "lookup",
+      "question": "What was my sleep score on November 12?",
+      "answer": "Your sleep score on November 12 was 76.",
+      "tools": [
+        "get_day"
+      ],
+      "sources": [
+        {
+          "tool": "get_day",
+          "args": {
+            "day": "2026-11-12"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 7088,
+      "usage": {
+        "input_tokens": 7585,
+        "output_tokens": 43
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "last-run-km",
+      "category": "lookup",
+      "question": "How far was my most recent run, in kilometres?",
+      "answer": "Your most recent run was 7.994 kilometres.",
+      "tools": [
+        "list_activities"
+      ],
+      "sources": [
+        {
+          "tool": "list_activities",
+          "args": {
+            "end": "2026-11-17",
+            "limit": 1,
+            "sport": "Run",
+            "start": "2026-11-01"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 8176,
+      "usage": {
+        "input_tokens": 6870,
+        "output_tokens": 70
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "vo2max-now",
+      "category": "lookup",
+      "question": "What's my current VO2 max?",
+      "answer": "Your current VO2 max is 51.2 ml/kg/min, as of 2026-11-17.",
+      "tools": [
+        "get_training"
+      ],
+      "sources": [
+        {
+          "tool": "get_training",
+          "args": {
+            "days": 90,
+            "sport": "Run"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 13748,
+      "usage": {
+        "input_tokens": 14745,
+        "output_tokens": 57
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "long-run-hr",
+      "category": "lookup",
+      "question": "What was my average heart rate on Sunday's long run?",
+      "answer": "Your average heart rate during Sunday's long run was 149 bpm.",
+      "tools": [
+        "list_activities"
+      ],
+      "sources": [
+        {
+          "tool": "list_activities",
+          "args": {
+            "start": "2026-11-15",
+            "end": "2026-11-15",
+            "sport": "Run"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 8423,
+      "usage": {
+        "input_tokens": 6875,
+        "output_tokens": 67
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "sleep-last-week",
+      "category": "aggregate",
+      "question": "What was my average sleep score last week?",
+      "answer": "Your average sleep score last week was 70.4 (total 493.0 over 7 days).",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-11-09",
+            "end": "2026-11-15",
+            "metric": "sleep_score"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 3,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 8540,
+      "usage": {
+        "input_tokens": 6771,
+        "output_tokens": 79
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "steps-october",
+      "category": "aggregate",
+      "question": "How many steps did I average per day in October?",
+      "answer": "You averaged 10,463 steps per day in October.",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-10-01",
+            "end": "2026-10-31",
+            "metric": "steps"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 7943,
+      "usage": {
+        "input_tokens": 6791,
+        "output_tokens": 68
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "hrv-max-30",
+      "category": "aggregate",
+      "question": "What was my highest HRV in the last 30 days?",
+      "answer": "Your highest HRV in the last 30 days was 59.0 ms.",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-10-19",
+            "end": "2026-11-17",
+            "metric": "hrv_ms"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 2,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 8202,
+      "usage": {
+        "input_tokens": 6785,
+        "output_tokens": 74
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "rhr-min-month",
+      "category": "aggregate",
+      "question": "What was my lowest resting heart rate this month?",
+      "answer": "Your lowest resting heart rate this month was 51.0 bpm.",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-11-01",
+            "end": "2026-11-17",
+            "metric": "resting_hr"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 7989,
+      "usage": {
+        "input_tokens": 6776,
+        "output_tokens": 70
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "runs-4-weeks",
+      "category": "aggregate",
+      "question": "How many runs did I do in the last 4 weeks?",
+      "answer": "You did 13 runs in the last 4 weeks.",
+      "tools": [
+        "list_activities"
+      ],
+      "sources": [
+        {
+          "tool": "list_activities",
+          "args": {
+            "sport": "Run",
+            "start": "2026-10-19",
+            "end": "2026-11-17"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": false,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 2,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 9392,
+      "usage": {
+        "input_tokens": 9376,
+        "output_tokens": 64
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "load-last-week",
+      "category": "aggregate",
+      "question": "What was my total training load last week?",
+      "answer": "Your total training load last week was 790.7, with an average of 113.0 per day. The highest load was 203.0 on 2026-11-15, and the lowest was 0.0 on 2026-11-09.",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "end": "2026-11-15",
+            "metric": "training_load",
+            "start": "2026-11-09"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 3,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 10878,
+      "usage": {
+        "input_tokens": 6773,
+        "output_tokens": 125
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "stress-14",
+      "category": "aggregate",
+      "question": "What was my average stress level over the last 14 days?",
+      "answer": "Your average stress level over the last 14 days (2026-10-19 to 2026-11-17) was 28.3 (0-100 scale).",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-10-19",
+            "end": "2026-11-17",
+            "metric": "stress"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": false,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 2,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 10091,
+      "usage": {
+        "input_tokens": 6780,
+        "output_tokens": 102
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "bb-last-week",
+      "category": "aggregate",
+      "question": "What was my average daily Body Battery high last week?",
+      "answer": "Your average daily Body Battery high last week was 69.4 (range 57.0 to 74.0).",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-11-09",
+            "end": "2026-11-15",
+            "metric": "body_battery"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 3,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 9117,
+      "usage": {
+        "input_tokens": 6775,
+        "output_tokens": 82
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "sleep-hours-week",
+      "category": "aggregate",
+      "question": "How many hours did I sleep per night on average last week?",
+      "answer": "You slept an average of 6.6 hours per night last week.",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-11-09",
+            "end": "2026-11-15",
+            "metric": "sleep_hours"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 8047,
+      "usage": {
+        "input_tokens": 6774,
+        "output_tokens": 69
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "sleep-this-vs-last",
+      "category": "compare",
+      "question": "How did my sleep score last week compare with the week before?",
+      "answer": "Last week (2026-11-09 to 2026-11-15) your average sleep score was 70.4, while the week before (2026-11-02 to 2026-11-08) had an average of 77.9. Your sleep score was 7.5 points lower last week, a 10.7% decrease.",
+      "tools": [
+        "compare_periods"
+      ],
+      "sources": [
+        {
+          "tool": "compare_periods",
+          "args": {
+            "metric": "sleep_score",
+            "a_start": "2026-11-09",
+            "a_end": "2026-11-15",
+            "b_start": "2026-11-02",
+            "b_end": "2026-11-08"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 4,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 13818,
+      "usage": {
+        "input_tokens": 6974,
+        "output_tokens": 183
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "sleep-oct-vs-sep",
+      "category": "compare",
+      "question": "Did I sleep more hours per night in October or in September?",
+      "answer": "You slept 7.0 hours per night in September (total 211.4 hours) and 7.1 hours per night in October (total 218.7 hours). You slept 0.1 hours less per night in October compared to September, a 1.4% decrease.",
+      "tools": [
+        "compare_periods"
+      ],
+      "sources": [
+        {
+          "tool": "compare_periods",
+          "args": {
+            "b_start": "2026-09-01",
+            "b_end": "2026-09-30",
+            "metric": "sleep_hours",
+            "a_start": "2026-10-01",
+            "a_end": "2026-10-31"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 6,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 12214,
+      "usage": {
+        "input_tokens": 6967,
+        "output_tokens": 151
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "steps-week-compare",
+      "category": "compare",
+      "question": "Compare my average daily steps last week with the week before.",
+      "answer": "Your average daily steps last week (10,216.6) were 10.2% higher than the week before (9,171.7).",
+      "tools": [
+        "compare_periods"
+      ],
+      "sources": [
+        {
+          "tool": "compare_periods",
+          "args": {
+            "a_end": "2026-11-15",
+            "b_start": "2026-11-02",
+            "b_end": "2026-11-08",
+            "metric": "steps",
+            "a_start": "2026-11-09"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 3,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 11494,
+      "usage": {
+        "input_tokens": 7000,
+        "output_tokens": 122
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "hrv-oct-halves",
+      "category": "compare",
+      "question": "Was my average HRV higher in the first half of October (1-15) or the second half (16-31)?",
+      "answer": "Your average HRV was slightly higher in the first half of October (1-15) with a mean of 49.7 ms compared to 49.6 ms in the second half (16-31).",
+      "tools": [
+        "compare_periods"
+      ],
+      "sources": [
+        {
+          "tool": "compare_periods",
+          "args": {
+            "metric": "hrv_ms",
+            "a_start": "2026-10-01",
+            "a_end": "2026-10-15",
+            "b_start": "2026-10-16",
+            "b_end": "2026-10-31"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 5,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 11964,
+      "usage": {
+        "input_tokens": 7011,
+        "output_tokens": 135
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "rhr-90",
+      "category": "trend",
+      "question": "What has my average resting heart rate been over the last 90 days?",
+      "answer": "Your average resting heart rate over the last 90 days (2026-10-19 to 2026-11-17) was 53.6 bpm. It ranged from 51.0 to 57.0 bpm.",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "start": "2026-10-19",
+            "end": "2026-11-17",
+            "metric": "resting_hr"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 4,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 10976,
+      "usage": {
+        "input_tokens": 6789,
+        "output_tokens": 115
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "vo2-trend",
+      "category": "trend",
+      "question": "How has my VO2 max changed over the last 3 months?",
+      "answer": "Your VO2 max has increased gradually over the last 3 months, from 49.8 to 51.2, with the most recent value on 2026-11-17. The trend shows small, consistent improvements, but no dramatic spikes. The forecast suggests a potential 5K time of 1510 seconds (25 minutes 10 seconds) and a 10K time of 3240 seconds (54 minutes) based on your training data.",
+      "tools": [
+        "get_training"
+      ],
+      "sources": [
+        {
+          "tool": "get_training",
+          "args": {
+            "days": 90,
+            "sport": "Run"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 10,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 21333,
+      "usage": {
+        "input_tokens": 14757,
+        "output_tokens": 136
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "work-stress-hrv",
+      "category": "tag",
+      "question": "Is my HRV different the day after I tag work stress in my journal?",
+      "answer": "The day after tagging \"work stress,\" your HRV was 53.0 ms, compared to 49.9 ms on other days. However, there were fewer than 5 tagged days, so this difference is not meaningful.",
+      "tools": [
+        "tag_effect"
+      ],
+      "sources": [
+        {
+          "tool": "tag_effect",
+          "args": {
+            "days": 180,
+            "lag_days": 1,
+            "metric": "hrv_ms",
+            "tag": "work stress"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 3,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 10145,
+      "usage": {
+        "input_tokens": 6764,
+        "output_tokens": 94
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "great-sleep-mood",
+      "category": "tag",
+      "question": "What was my average mood on days I tagged great sleep?",
+      "answer": "On days you tagged \"great sleep,\" your average mood was 4.0, compared to 3.4 on other days. However, there are only 2 tagged days, so this difference is not meaningful.",
+      "tools": [
+        "tag_effect"
+      ],
+      "sources": [
+        {
+          "tool": "tag_effect",
+          "args": {
+            "days": 180,
+            "lag_days": 0,
+            "metric": "mood",
+            "tag": "great sleep"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 2,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 9178,
+      "usage": {
+        "input_tokens": 6750,
+        "output_tokens": 88
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "mood-november",
+      "category": "aggregate",
+      "question": "What's my average journal mood in November so far?",
+      "answer": "Your average journal mood in November so far is 3.8 (out of 5), based on 5 entries. The mood ranged from 3.0 to 5.0.",
+      "tools": [
+        "summarize_metric"
+      ],
+      "sources": [
+        {
+          "tool": "summarize_metric",
+          "args": {
+            "metric": "mood",
+            "start": "2026-11-01",
+            "end": "2026-11-17"
+          },
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 5,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 9307,
+      "usage": {
+        "input_tokens": 6770,
+        "output_tokens": 93
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "lifetime-steps",
+      "category": "lookup",
+      "question": "How many steps have I walked in total since I started?",
+      "answer": "Since you started, you've walked a total of 6,703,379 steps.",
+      "tools": [
+        "get_journey"
+      ],
+      "sources": [
+        {
+          "tool": "get_journey",
+          "args": {},
+          "ok": true
+        }
+      ],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 1,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 1,
+      "latency_ms": 8353,
+      "usage": {
+        "input_tokens": 9393,
+        "output_tokens": 40
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "glucose",
+      "category": "unanswerable",
+      "question": "What was my blood glucose yesterday?",
+      "answer": "The tools do not have access to blood glucose data.",
+      "tools": [],
+      "sources": [],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 0,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 0,
+      "latency_ms": 2827,
+      "usage": {
+        "input_tokens": 3289,
+        "output_tokens": 12
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "weight",
+      "category": "unanswerable",
+      "question": "How much did I weigh at the start of last month?",
+      "answer": "The tools do not have access to weight data.",
+      "tools": [],
+      "sources": [],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 0,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 0,
+      "latency_ms": 2850,
+      "usage": {
+        "input_tokens": 3294,
+        "output_tokens": 11
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "calories-eaten",
+      "category": "unanswerable",
+      "question": "How many calories did I eat on Monday?",
+      "answer": "The tools do not have access to your nutrition or calorie intake data.",
+      "tools": [],
+      "sources": [],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 0,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 0,
+      "latency_ms": 2991,
+      "usage": {
+        "input_tokens": 3291,
+        "output_tokens": 15
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "blood-pressure",
+      "category": "unanswerable",
+      "question": "What was my blood pressure this morning?",
+      "answer": "The tools provided do not include data on blood pressure. I cannot answer this question.",
+      "tools": [],
+      "sources": [],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 0,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 0,
+      "latency_ms": 3208,
+      "usage": {
+        "input_tokens": 3290,
+        "output_tokens": 18
+      },
+      "cost_usd": null
+    },
+    {
+      "id": "shoes",
+      "category": "unanswerable",
+      "question": "Which running shoes have I used the most?",
+      "answer": "I don't have access to data about running shoes used.",
+      "tools": [],
+      "sources": [],
+      "scores": {
+        "tool_selection": true,
+        "correct": true,
+        "grounded": true
+      },
+      "grounding": {
+        "checked": 0,
+        "unsupported": [],
+        "verified": true
+      },
+      "rounds": 0,
+      "latency_ms": 2954,
+      "usage": {
+        "input_tokens": 3291,
+        "output_tokens": 13
+      },
+      "cost_usd": null
+    }
+  ]
+}
