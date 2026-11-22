@@ -145,6 +145,84 @@ def forecasts_enabled() -> bool:
     return _preference("forecasts_enabled") is True
 
 
+# --- AI assistants (MCP token, language model) -----------------------------------------------
+
+AGENT_TOKEN_KEY = "agent_token"
+ANTHROPIC_KEY = "anthropic_api_key"
+LLM_PROVIDERS = ("ollama", "anthropic", "off")
+DEFAULT_LLM_PROVIDER = "ollama"
+DEFAULT_MODELS = {"ollama": "qwen3:8b", "anthropic": "claude-opus-5-5"}
+
+
+def _put_secret(db: sqlite3.Connection, name: str, value: str) -> None:
+    db.execute(
+        "INSERT INTO secrets(secret_key,value) VALUES(?,?) "
+        "ON CONFLICT(secret_key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP",
+        (name, value),
+    )
+
+
+def agent_token() -> str:
+    """Bearer token for MCP clients (/mcp). Separate from the ML token so either can be rotated alone."""
+    if token := _secret(AGENT_TOKEN_KEY):
+        return token
+    from . import database
+
+    try:
+        with database.connection() as db:
+            db.execute("INSERT OR IGNORE INTO secrets(secret_key,value) VALUES(?,?)", (AGENT_TOKEN_KEY, secrets.token_urlsafe(32)))
+    except sqlite3.Error:  # database not migrated yet
+        return ""
+    return _secret(AGENT_TOKEN_KEY)
+
+
+def rotate_agent_token() -> str:
+    from . import database
+
+    with database.connection() as db:
+        _put_secret(db, AGENT_TOKEN_KEY, secrets.token_urlsafe(32))
+    return _secret(AGENT_TOKEN_KEY)
+
+
+def anthropic_api_key() -> str:
+    return os.getenv("ANTHROPIC_API_KEY", "").strip() or _secret(ANTHROPIC_KEY)
+
+
+def anthropic_key_source() -> str | None:
+    """"env" when ANTHROPIC_API_KEY is set, "app" when entered in Settings, else None."""
+    if os.getenv("ANTHROPIC_API_KEY", "").strip():
+        return "env"
+    return "app" if _secret(ANTHROPIC_KEY) else None
+
+
+def save_anthropic_api_key(db: sqlite3.Connection, value: str) -> None:
+    _put_secret(db, ANTHROPIC_KEY, value.strip())
+
+
+def clear_anthropic_api_key(db: sqlite3.Connection) -> None:
+    db.execute("DELETE FROM secrets WHERE secret_key=?", (ANTHROPIC_KEY,))
+
+
+def llm_provider() -> str:
+    """"ollama" (default, stays on this computer), "anthropic" (opt-in) or "off". LLM_PROVIDER in the environment wins."""
+    value = os.getenv("LLM_PROVIDER", "").strip().lower() or _preference("llm_provider") or DEFAULT_LLM_PROVIDER
+    return value if value in LLM_PROVIDERS else DEFAULT_LLM_PROVIDER
+
+
+def llm_model(provider: str) -> str:
+    """The model for ``provider``: LLM_MODEL, else the saved ``<provider>_model`` preference, else the default."""
+    saved = _preference(f"{provider}_model")
+    return os.getenv("LLM_MODEL", "").strip() or (saved.strip() if isinstance(saved, str) and saved.strip() else DEFAULT_MODELS.get(provider, ""))
+
+
+def ollama_url() -> str:
+    return (os.getenv("OLLAMA_URL", "").strip() or "http://localhost:11434").rstrip("/")
+
+
+def weather_enabled() -> bool:
+    return _preference("weather_enabled") is True
+
+
 # --- sync time and timezone ------------------------------------------------------------------
 
 def sync_daily_at() -> str:

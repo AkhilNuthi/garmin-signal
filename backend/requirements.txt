@@ -4,3 +4,5 @@ requests>=2.32,<3
 python-dotenv>=1.0,<2
 pydantic>=2.8,<3
 tzdata>=2024.1
+mcp>=2.3,<3
+anthropic>=2.12,<3

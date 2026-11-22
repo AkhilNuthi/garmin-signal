@@ -84,6 +84,17 @@ def ml_bearer_ok(authorization: str | None) -> bool:
     return bool(token) and scheme.lower() == "bearer" and hmac.compare_digest(supplied.strip().encode(), token.encode())
 
 
+def agent_bearer_ok(authorization: str | None) -> bool:
+    """Does ``Authorization: Bearer <token>`` match the MCP agent token?"""
+    token = settings_store.agent_token()
+    scheme, _, supplied = (authorization or "").partition(" ")
+    return bool(token) and scheme.lower() == "bearer" and hmac.compare_digest(supplied.strip().encode(), token.encode())
+
+
+def is_private_mcp(path: str) -> bool:
+    return path == "/mcp" or path.startswith("/mcp/")
+
+
 # --- login backoff ---------------------------------------------------------------------------
 
 def _clock() -> float:
@@ -126,9 +137,27 @@ throttle = LoginThrottle()
 
 # --- middleware and startup ------------------------------------------------------------------
 
+# In demo-only mode (a public showcase) these are the only writes allowed, and these reads stay closed.
+_DEMO_ONLY_WRITES = frozenset({"/api/ask"})
+_DEMO_ONLY_CLOSED = ("/api/backup", "/api/logs", "/api/v1/", "/api/agent/", "/mcp")
+
+
+def demo_only_blocked(request: Request) -> bool:
+    path = request.url.path
+    if path == "/mcp" or path.startswith(_DEMO_ONLY_CLOSED):
+        return True
+    return path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS") and path not in _DEMO_ONLY_WRITES
+
+
 async def require_session(request: Request, call_next):
     """Reject /api requests without a session while a password is set. Static files stay open (the SPA shows a lock screen)."""
     path = request.url.path
+    if config.demo_only() and demo_only_blocked(request):
+        return JSONResponse(status_code=403, content={"detail": "This is a read-only demo of Signal."})
+    # MCP over your own data always needs the agent token, password or not: it's a machine interface.
+    if is_private_mcp(path) and request.method != "OPTIONS" and not agent_bearer_ok(request.headers.get("authorization")):
+        return JSONResponse(status_code=401, content={"detail": "Missing or invalid agent token (Settings → AI assistants)."},
+                            headers={"WWW-Authenticate": "Bearer"})
     guarded = (path == "/api" or path.startswith("/api/")) and path not in _OPEN_PATHS and request.method != "OPTIONS"
     ml_worker = path.startswith("/api/v1/") and ml_bearer_ok(request.headers.get("authorization"))
     if guarded and not ml_worker and not authenticated(request):
