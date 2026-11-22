@@ -1,6 +1,6 @@
 import { useDeferredValue, useState } from 'react'
 import { ChevronDown, Search, Trophy } from 'lucide-react'
-import { useActivities } from '../../api/hooks.js'
+import { useActivities, useWeather } from '../../api/hooks.js'
 import { ActivityCard } from '../../components/activity/ActivityCard.jsx'
 import { SportIcon } from '../../components/sport/SportIcon.jsx'
 import { Button, Card, CardHeader, EmptyState, ErrorState, Pill, Skeleton } from '../../components/ui/index.jsx'
@@ -16,6 +16,8 @@ export function ActivityLog({ days, sport }) {
   const [open, setOpen] = useState(null)
   const q = useDeferredValue(search.trim())
   const query = useActivities({ days, sport: sport || undefined, q: q || undefined, limit: PAGE_SIZE, offset: pageIndex * PAGE_SIZE })
+  const weather = useWeather(days)
+  const weatherById = Object.fromEntries((weather.data?.activities ?? []).map(w => [w.activity_id, w]))
   const total = query.data?.total ?? 0
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
@@ -49,7 +51,7 @@ export function ActivityLog({ days, sport }) {
                     <ChevronDown size={15} className={open === a.activity_id ? styles.rotated : undefined} />
                   </span>
                 </button>
-                {open === a.activity_id && <div className={styles.logDetail}><ActivityCard activity={a} /></div>}
+                {open === a.activity_id && <div className={styles.logDetail}><ActivityCard activity={a} weather={weatherById[a.activity_id]} /></div>}
               </li>
             ))}
           </ul>

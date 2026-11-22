@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, MapPin, PenLine, Trophy, X } from 'lucide-react'
+import { Check, MapPin, PenLine, Thermometer, Trophy, X } from 'lucide-react'
 import { useSaveNote } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
@@ -10,8 +10,16 @@ import { sportMeta } from '../sport/sportMeta.js'
 import { Button, Pill, inputClass } from '../ui/index.jsx'
 import styles from './activity.module.css'
 
-/** Rich summary of one activity; `compact` hides the zone bar and note editor. */
-export function ActivityCard({ activity: a, compact = false }) {
+/** "29 °C · dew 22 °C · ≈4% slower" for an outdoor workout with weather context. */
+export function WeatherChip({ weather }) {
+  const c = weather?.conditions
+  if (!c || c.temp_c == null) return null
+  const slower = weather.heat_penalty_pct >= 0.5 ? ` · ≈${weather.heat_penalty_pct}% slower` : ''
+  return <Pill title="Home-city weather during the workout and the expected heat slowdown"><Thermometer size={11} /> {Math.round(c.temp_c)} °C · dew {Math.round(c.dew_point_c)} °C{slower}</Pill>
+}
+
+/** Rich summary of one activity; `compact` hides the zone bar and note editor. `weather` adds heat context. */
+export function ActivityCard({ activity: a, compact = false, weather }) {
   const { icon: Icon, color } = sportMeta(a.sport)
   const pace = a.sport === 'Run' && a.distance_meters && a.duration_seconds ? a.duration_seconds / (a.distance_meters / 1000) : null
   const zoneTotal = (a.zones_s ?? []).reduce((s, z) => s + z, 0)
@@ -37,8 +45,9 @@ export function ActivityCard({ activity: a, compact = false }) {
           <div><dt>Load{a.load_source === 'estimated' ? ' ≈' : ''}</dt><dd>{Math.round(a.training_load)}</dd></div>
         )}
       </dl>
-      {(a.te_label || a.te_aerobic) && (
+      {(a.te_label || a.te_aerobic || weather?.conditions) && (
         <div className={styles.tags}>
+          <WeatherChip weather={weather} />
           {a.te_label && <Pill>{humanizeLabel(a.te_label)}</Pill>}
           {a.te_aerobic != null && <Pill>Aerobic TE {a.te_aerobic.toFixed(1)}</Pill>}
           {a.te_anaerobic != null && <Pill>Anaerobic TE {a.te_anaerobic.toFixed(1)}</Pill>}

@@ -11,6 +11,7 @@ import { WEEKDAYS_SHORT, todayISO } from '../../lib/dates.js'
 import { formatCompact, formatDate, formatHours, formatKm, formatNumber, formatRelativeDay } from '../../lib/format.js'
 import page from '../page.module.css'
 import styles from './today.module.css'
+import { WeeklyReportCard } from './WeeklyReportCard.jsx'
 
 function greeting() {
   const hour = new Date().getHours()
@@ -66,6 +67,7 @@ function TodayContent({ data }) {
         </Card>
         <ObservationsCard observations={data.observations} method={data.observations_methodology} />
       </div>
+      <WeeklyReportCard />
       <ExpeditionTeaser journey={data.journey} />
     </>
   )

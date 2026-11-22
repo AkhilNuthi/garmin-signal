@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
+import { useAsk, useLlmStatus } from '../../api/hooks.js'
+import { useMode } from '../../app/providers/ModeProvider.jsx'
+import { MiniMarkdown } from '../../components/MiniMarkdown.jsx'
+import { Button, Card, Pill, inputClass } from '../../components/ui/index.jsx'
+import page from '../page.module.css'
+import styles from './ask.module.css'
+
+const SUGGESTIONS = [
+  'How did I sleep last week compared with the week before?',
+  'Is my HRV different the day after I tag work stress?',
+  "What's my average resting heart rate over the last 90 days?",
+  'How many runs did I do in the last 4 weeks?',
+  'Does heat slow me down?',
+]
+
+export default function AskPage() {
+  const { mode } = useMode()
+  return <AskConversation key={mode} />  // a new data mode starts a new conversation
+}
+
+function AskConversation() {
+  const { isDemo } = useMode()
+  const status = useLlmStatus()
+  const ask = useAsk()
+  const [question, setQuestion] = useState('')
+  const [turns, setTurns] = useState([])
+  const end = useRef(null)
+
+  useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [turns.length, ask.isPending])
+
+  const send = text => {
+    const q = text.trim()
+    if (!q || ask.isPending) return
+    const history = turns.flatMap(t => (t.result ? [{ role: 'user', text: t.question }, { role: 'assistant', text: t.result.answer }] : [])).slice(-6)
+    setTurns(ts => [...ts, { question: q }])
+    setQuestion('')
+    ask.mutate({ question: q, history }, {
+      onSuccess: result => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, result } : t))),
+      onError: error => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, error } : t))),
+    })
+  }
+
+  const s = status.data
+  return (
+    <div className={page.page}>
+      <header className={page.header}>
+        <div>
+          <div className={page.eyebrow}>Ask Signal</div>
+          <h2 className={page.title}>Ask your data.</h2>
+          <p className={page.subtitle}>
+            Plain-English questions about {isDemo ? 'the demo athlete' : 'your sleep, recovery, training and journal'}. Every number in an answer is checked
+            against the data it came from.
+          </p>
+        </div>
+        {s && <ProviderPill status={s} />}
+      </header>
+
+      {s?.privacy === 'sent_to_anthropic' && (
+        <div className={styles.banner}><CircleAlert size={15} /> Answers come from Claude: your question and the numbers that answer it are sent to Anthropic.</div>
+      )}
+      {s && (s.privacy === null || s.error) && (
+        <div className={styles.banner}><TriangleAlert size={15} /> <span>{s.error || 'AI features are off.'} <Link to="/settings#assistant">Open settings</Link></span></div>
+      )}
+
+      <Card className={styles.chat}>
+        {turns.length === 0 && (
+          <div className={styles.empty}>
+            <Sparkles size={20} />
+            <b>Try one of these</b>
+            <div className={styles.suggestions}>
+              {SUGGESTIONS.map(text => <button key={text} type="button" className={styles.suggestion} onClick={() => send(text)}>{text}</button>)}
+            </div>
+          </div>
+        )}
+        {turns.map((t, i) => <TurnView key={i} turn={t} />)}
+        <div ref={end} />
+        <form className={styles.composer} onSubmit={e => { e.preventDefault(); send(question) }}>
+          <input className={inputClass} value={question} maxLength={500} placeholder="Ask about your sleep, HRV, training, steps or journal…"
+            aria-label="Your question" onChange={e => setQuestion(e.target.value)} disabled={ask.isPending} />
+          <Button type="submit" variant="primary" icon={SendHorizontal} disabled={ask.isPending || !question.trim()}>
+            {ask.isPending ? 'Thinking…' : 'Ask'}
+          </Button>
+        </form>
+      </Card>
+      <p className={page.note}>Signal shows associations in your own data, not causes, and it isn't medical advice.</p>
+    </div>
+  )
+}
+
+function ProviderPill({ status }) {
+  if (status.privacy === null) return <Pill>AI off</Pill>
+  const label = status.privacy === 'local' ? `Local · ${status.model}` : `Claude · ${status.model}`
+  return <Pill tone={status.privacy === 'local' ? 'good' : 'warn'} dot={status.reachable && !status.error ? 'var(--status-good)' : 'var(--status-warning)'}>{label}</Pill>
+}
+
+function TurnView({ turn }) {
+  const { question, result, error } = turn
+  return (
+    <div className={styles.turn}>
+      <div className={styles.question}>{question}</div>
+      {!result && !error && <div className={styles.thinking} aria-live="polite">Looking through your data…</div>}
+      {error && <div className={styles.error} role="alert">{error.message}</div>}
+      {result && (
+        <div className={styles.answer}>
+          <MiniMarkdown text={result.answer} className={styles.markdown} />
+          <div className={styles.meta}>
+            {result.grounding.verified
+              ? <Pill tone="good"><CheckCircle2 size={11} /> Numbers verified{result.grounding.checked ? ` (${result.grounding.checked})` : ''}</Pill>
+              : <Pill tone="warn" title={`Not found in the data: ${result.grounding.unsupported.join(', ')}`}><TriangleAlert size={11} /> Some numbers unverified</Pill>}
+            <span className={page.muted}>{result.provider} · {result.model} · {(result.latency_ms / 1000).toFixed(1)} s</span>
+          </div>
+          {result.sources.length > 0 && (
+            <details className={styles.sources}>
+              <summary><ChevronDown size={13} /> Sources ({result.sources.length} {result.sources.length === 1 ? 'lookup' : 'lookups'})</summary>
+              <ul>
+                {result.sources.map((source, i) => (
+                  <li key={i} className={source.ok ? undefined : styles.failed}>
+                    <code>{source.tool}</code> <span className={page.muted}>{Object.entries(source.args).map(([k, v]) => `${k}=${v}`).join(', ')}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
