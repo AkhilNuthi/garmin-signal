@@ -329,8 +329,25 @@ def _get_day(source: DataSource, today: date, day: date) -> dict[str, Any]:
         return {"error": "That day hasn't happened yet."}
     key = day.isoformat()
     since = (day - timedelta(days=BASELINE_DAYS + 1)).isoformat()
-    return journal.day_view(key, source.activities(), source.daily(since, key), source.step_days(key, key), source.entries(key, key),
+    view = journal.day_view(key, source.activities(), source.daily(since, key), source.step_days(key, key), source.entries(key, key),
                             source.notes(), today=today)
+    # Hand the model ready-made hours, km and differences so it never converts or subtracts itself.
+    wellness = view.get("wellness") or {}
+    if sleep := wellness.get("sleep"):
+        sleep["seconds_note"] = "Stage values are in seconds; the *_hours fields are the same values in hours."
+        for stage in ("seconds", "deep", "light", "rem", "awake"):
+            if sleep.get(stage) is not None:
+                sleep[f"{'total' if stage == 'seconds' else stage}_hours"] = round(sleep[stage] / 3600, 1)
+                sleep[f"{'total' if stage == 'seconds' else stage}_minutes"] = round(sleep[stage] / 60)
+    if (steps := wellness.get("steps")) and steps.get("value") is not None and steps.get("goal"):
+        steps["over_goal_by"] = steps["value"] - steps["goal"]
+        steps["goal_met"] = steps["value"] >= steps["goal"]
+    for a in view.get("activities") or []:
+        if a.get("duration_seconds"):
+            a["duration_minutes"] = round(a["duration_seconds"] / 60, 1)
+        if a.get("distance_meters"):
+            a["distance_km"] = round(a["distance_meters"] / 1000, 2)
+    return view
 
 
 def _get_journal_entries(source: DataSource, today: date, start: date, end: date, tag: str | None) -> dict[str, Any]:
