@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from . import grounding
 from .base import Provider, ToolResult, Turn, add_usage, prompt
 
 TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_timings.jsonl")))
+Emit = Callable[[dict[str, Any]], None]
 MAX_ROUNDS = 8
 REPAIR_ROUNDS = 2
 REFUSED = "I can't help with that one. Try asking about your sleep, recovery, training or journal."
@@ -64,12 +66,22 @@ def _question_message(question: str, mode: str, today: date, history: list[dict[
 class _Timed:
     """Wraps a provider session and records how long each model call takes, with the provider's own breakdown."""
 
-    def __init__(self, session: Any, timeline: list[dict[str, Any]]):
-        self.session, self.timeline = session, timeline
+    def __init__(self, session: Any, timeline: list[dict[str, Any]], emit: Emit | None = None):
+        self.session, self.timeline, self.emit = session, timeline, emit
+        self.streamed = False
+        if emit and hasattr(session, "on_text"):  # providers that can stream send text as it is written
+            session.on_text = self._text
+
+    def _text(self, piece: str) -> None:
+        self.streamed = True
+        self.emit({"type": "text", "delta": piece})
 
     def _call(self, kind: str, fn: Any, arg: Any) -> Turn:
         started = time.perf_counter()
+        self.streamed = False
         turn = fn(arg)
+        if self.emit and self.streamed and turn.stop == "tool_use":  # text before a tool call isn't the answer
+            self.emit({"type": "reset"})
         self.timeline.append({"step": "model", "kind": kind, "ms": round((time.perf_counter() - started) * 1000, 1),
                               "input_tokens": turn.usage.get("input_tokens", 0), "output_tokens": turn.usage.get("output_tokens", 0),
                               "tool_calls": len(turn.tool_calls), **turn.timing})
@@ -83,9 +95,11 @@ class _Timed:
 
 
 def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: list[Any],
-               timeline: list[dict[str, Any]] | None = None) -> list[ToolResult]:
+               timeline: list[dict[str, Any]] | None = None, emit: Emit | None = None) -> list[ToolResult]:
     results = []
     for call in turn.tool_calls:
+        if emit:
+            emit({"type": "tool", "tool": call.name, "args": call.args})
         started = time.perf_counter()
         try:
             content = run_tool(call.name, call.args, mode)
@@ -109,19 +123,23 @@ def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: l
 
 
 def _drive(session: Any, turn: Turn, mode: str, sources: list, evidence: list, usage: dict, rounds: int) -> tuple[Turn, int]:
-    timeline = getattr(session, "timeline", None)
+    timeline, emit = getattr(session, "timeline", None), getattr(session, "emit", None)
     while turn.stop == "tool_use" and rounds > 0:
-        turn = session.send_tool_results(_run_calls(turn, mode, sources, evidence, timeline))
+        turn = session.send_tool_results(_run_calls(turn, mode, sources, evidence, timeline, emit))
         add_usage(usage, turn.usage)
         rounds -= 1
     return turn, rounds
 
 
-def ask(question: str, mode: str, provider: Provider, history: list[dict[str, str]] | None = None) -> dict[str, Any]:
+def ask(question: str, mode: str, provider: Provider, history: list[dict[str, str]] | None = None,
+        on_event: Emit | None = None) -> dict[str, Any]:
+    """Answer ``question``. ``on_event`` (optional) receives progress as it happens: ``{"type": "tool", ...}`` when a
+    lookup starts, ``{"type": "text", "delta": ...}`` as the answer is written, and ``{"type": "reset"}`` when text
+    shown so far should be discarded (it preceded a tool call, or the answer is being corrected)."""
     started = time.perf_counter()
     today = clock.today()
     timeline: list[dict[str, Any]] = []
-    session = _Timed(provider.start(prompt("ask_system.md"), list(TOOLS.values())), timeline)
+    session = _Timed(provider.start(prompt("ask_system.md"), list(TOOLS.values())), timeline, on_event)
     sources: list[dict[str, Any]] = []
     evidence: list[Any] = [question]
     usage: dict[str, int] = {}
@@ -139,6 +157,8 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
         check = grounding.check(answer, evidence)
         timeline.append({"step": "grounding", "ms": round((time.perf_counter() - started_check) * 1000, 1)})
         if not check["verified"] and turn.stop == "done":
+            if on_event:
+                on_event({"type": "reset", "reason": "checking"})
             repair = session.send_user(
                 "These numbers in your answer are not in any tool result: " + ", ".join(check["unsupported"])
                 + ". Call a tool to get the right values, or remove them. Reply with the corrected answer only."

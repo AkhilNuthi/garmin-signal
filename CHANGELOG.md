@@ -8,6 +8,8 @@ AI features that stay on your computer by default, plus weather context.
 
 ### Added
 
+- **Answers appear as they're written** on the Ask page (`POST /api/ask/stream`, Server-Sent Events), with "Looking up …" while tools run. The verified badge appears once every number is checked; if a number fails the check, the corrected answer replaces the streamed one.
+
 - **Bedtime and wake time** from Garmin's sleep data, as `bedtime` and `wake_time` metrics (answered as clock times) and on each day.
 - **Ask timings:** every question logs where its time went to `backend/logs/ask_timings.jsonl`; `scripts/ask_timings.py` analyses it.
 

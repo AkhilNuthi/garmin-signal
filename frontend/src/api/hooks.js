@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { request } from './client.js'
+import { request, stream } from './client.js'
 import { useMode } from '../app/providers/ModeProvider.jsx'
 
 // Query keys always start with the domain and the data mode so demo and live caches never mix.
@@ -168,6 +168,15 @@ export const useRotateAgentToken = () => {
 export const useAsk = () => {
   const { mode } = useMode()
   return useMutation({ mutationFn: ({ question, history }) => request('/api/ask', { method: 'POST', body: { question, history }, params: { mode } }) })
+}
+
+/** Ask with a streamed reply: onEvent gets tool lookups, answer text as it's written, then { type: 'done', result }. */
+export const useAskStream = () => {
+  const { mode } = useMode()
+  return useMutation({
+    mutationFn: ({ question, history, onEvent }) =>
+      stream('/api/ask/stream', { body: { question, history }, params: { mode }, onEvent }),
+  })
 }
 
 // --- Explorer ----------------------------------------------------------------------------------

@@ -46,3 +46,38 @@ export async function request(path, { method = 'GET', body, signal, params } = {
   }
   return payload
 }
+
+/**
+ * POST that reads a Server-Sent Events reply, calling onEvent for each `data:` JSON event as it arrives.
+ * Errors before the stream starts throw ApiError like request() does.
+ * @param {string} path
+ * @param {{ body?: unknown, signal?: AbortSignal, params?: Record<string, string|number|null|undefined>, onEvent: (event: any) => void }} options
+ */
+export async function stream(path, { body, signal, params, onEvent }) {
+  const query = params
+    ? new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString()
+    : ''
+  const response = await fetch(query ? `${path}?${query}` : path, {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' }, body: JSON.stringify(body),
+  })
+  if (!response.ok || !response.body) {
+    const payload = await response.json().catch(() => ({}))
+    if (response.status === 401) window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT))
+    throw new ApiError(detailMessage(payload.detail), response.status, response.headers.get('X-Request-ID'))
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let end
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, end)
+      buffer = buffer.slice(end + 2)
+      const data = block.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6)).join('\n')
+      if (data) onEvent(JSON.parse(data))
+    }
+  }
+}

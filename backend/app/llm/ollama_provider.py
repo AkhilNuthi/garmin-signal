@@ -5,6 +5,7 @@ import json
 import os
 import re
 import uuid
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import requests
@@ -35,9 +36,11 @@ class OllamaSession:
         self.provider = provider
         self.tools = [_tool_spec(t) for t in tools]
         self.messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
+        self.on_text: Callable[[str], None] | None = None  # set by the agent to receive answer text as it is written
 
     def _chat(self) -> Turn:
-        data = self.provider.post("/api/chat", {**self.provider.base_body(0), "messages": self.messages, "tools": self.tools})
+        body = {**self.provider.base_body(0), "messages": self.messages, "tools": self.tools}
+        data = self._stream(body) if self.on_text else self.provider.post("/api/chat", body)
         message = data.get("message") or {}
         self.messages.append({k: v for k, v in message.items() if k in ("role", "content", "tool_calls")})
         calls = []
@@ -54,6 +57,18 @@ class OllamaSession:
         usage = {"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0}
         stop = "tool_use" if calls else ("max_tokens" if data.get("done_reason") == "length" else "done")
         return Turn(text=text, tool_calls=calls, stop=stop, usage=usage, timing=ollama_timing(data))
+
+    def _stream(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Stream /api/chat, passing each piece of text to ``on_text``; return the same shape as a non-streamed reply."""
+        content, calls, last = [], [], {}
+        for chunk in self.provider.stream("/api/chat", {**body, "stream": True}):
+            message = chunk.get("message") or {}
+            if piece := message.get("content"):
+                content.append(piece)
+                self.on_text(piece)
+            calls += message.get("tool_calls") or []
+            last = chunk
+        return {**last, "message": {"role": "assistant", "content": "".join(content), **({"tool_calls": calls} if calls else {})}}
 
     def send_user(self, text: str) -> Turn:
         self.messages.append({"role": "user", "content": text})
@@ -91,8 +106,19 @@ class OllamaProvider:
         return body
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._request(path, body, stream=False).json()
+
+    def stream(self, path: str, body: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        """Ollama streams one JSON object per line; the last has ``done: true`` and the timings."""
+        response = self._request(path, body, stream=True)
+        with response:
+            for line in response.iter_lines():
+                if line:
+                    yield json.loads(line)
+
+    def _request(self, path: str, body: dict[str, Any], stream: bool) -> requests.Response:
         try:
-            response = requests.post(f"{self.url}{path}", json=body, timeout=TIMEOUT_S)
+            response = requests.post(f"{self.url}{path}", json=body, timeout=TIMEOUT_S, stream=stream)
         except requests.RequestException as exc:
             raise ProviderUnavailable(f"Ollama isn't reachable at {self.url}. Start it, then run `ollama pull {self.model}`.") from exc
         if response.status_code == 404:
@@ -103,7 +129,7 @@ class OllamaProvider:
         if response.status_code >= 400:
             detail = response.text[:200]
             raise ProviderUnavailable(f"Ollama returned {response.status_code}: {detail}")
-        return response.json()
+        return response
 
     def start(self, system: str, tools: list[Tool]) -> OllamaSession:
         return OllamaSession(self, system, tools)

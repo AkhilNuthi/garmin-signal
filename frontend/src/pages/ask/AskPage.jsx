@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
-import { useAsk, useLlmStatus } from '../../api/hooks.js'
+import { useAskStream, useLlmStatus } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { MiniMarkdown } from '../../components/MiniMarkdown.jsx'
 import { Button, Card, Pill, inputClass } from '../../components/ui/index.jsx'
@@ -24,23 +24,29 @@ export default function AskPage() {
 function AskConversation() {
   const { isDemo } = useMode()
   const status = useLlmStatus()
-  const ask = useAsk()
+  const ask = useAskStream()
   const [question, setQuestion] = useState('')
   const [turns, setTurns] = useState([])
   const end = useRef(null)
 
-  useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [turns.length, ask.isPending])
+  const last = turns[turns.length - 1]
+  useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [turns.length, ask.isPending, last?.text?.length])
 
   const send = text => {
     const q = text.trim()
     if (!q || ask.isPending) return
     const history = turns.flatMap(t => (t.result ? [{ role: 'user', text: t.question }, { role: 'assistant', text: t.result.answer }] : [])).slice(-6)
-    setTurns(ts => [...ts, { question: q }])
+    setTurns(ts => [...ts, { question: q, text: '', lookups: [] }])
     setQuestion('')
-    ask.mutate({ question: q, history }, {
-      onSuccess: result => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, result } : t))),
-      onError: error => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, error } : t))),
-    })
+    const update = change => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, ...change(t) } : t)))
+    const onEvent = event => {
+      if (event.type === 'text') update(t => ({ text: t.text + event.delta }))
+      else if (event.type === 'reset') update(() => ({ text: '', checking: event.reason === 'checking' }))
+      else if (event.type === 'tool') update(t => ({ lookups: [...t.lookups, event.tool] }))
+      else if (event.type === 'done') update(() => ({ result: event.result }))
+      else if (event.type === 'error') update(() => ({ error: new Error(event.detail) }))
+    }
+    ask.mutate({ question: q, history, onEvent }, { onError: error => update(() => ({ error })) })
   }
 
   const s = status.data
@@ -97,11 +103,14 @@ function ProviderPill({ status }) {
 }
 
 function TurnView({ turn }) {
-  const { question, result, error } = turn
+  const { question, result, error, text, lookups = [], checking } = turn
+  const status = checking ? 'Double-checking the numbers…'
+    : lookups.length ? `Looking up ${lookups[lookups.length - 1].replace(/_/g, ' ')}…` : 'Looking through your data…'
   return (
     <div className={styles.turn}>
       <div className={styles.question}>{question}</div>
-      {!result && !error && <div className={styles.thinking} aria-live="polite">Looking through your data…</div>}
+      {!result && !error && text && <div className={styles.answer}><MiniMarkdown text={text} className={styles.markdown} /></div>}
+      {!result && !error && <div className={styles.thinking} aria-live="polite">{text ? 'Checking every number…' : status}</div>}
       {error && <div className={styles.error} role="alert">{error.message}</div>}
       {result && (
         <div className={styles.answer}>
