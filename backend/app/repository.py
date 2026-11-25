@@ -235,6 +235,58 @@ def latest_prediction_at(db: sqlite3.Connection) -> str | None:
     return f"{value.replace(' ', 'T')}Z" if value else None
 
 
+# --- weather ----------------------------------------------------------------------------------
+
+WEATHER_COLUMNS = ("obs_date", "hour", "temp_c", "dew_point_c", "rh", "apparent_c")
+
+
+def upsert_weather(db: sqlite3.Connection, rows: Iterable[dict[str, Any]]) -> int:
+    payload = [{c: row.get(c) for c in WEATHER_COLUMNS} for row in rows]
+    db.executemany(
+        """INSERT INTO weather_hourly(obs_date,hour,temp_c,dew_point_c,rh,apparent_c)
+        VALUES(:obs_date,:hour,:temp_c,:dew_point_c,:rh,:apparent_c)
+        ON CONFLICT(obs_date,hour) DO UPDATE SET temp_c=excluded.temp_c,dew_point_c=excluded.dew_point_c,
+            rh=excluded.rh,apparent_c=excluded.apparent_c""",
+        payload,
+    )
+    return len(payload)
+
+
+def list_weather(db: sqlite3.Connection, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
+    sql = f"SELECT {','.join(WEATHER_COLUMNS)} FROM weather_hourly WHERE (? IS NULL OR obs_date >= ?) AND (? IS NULL OR obs_date <= ?) ORDER BY obs_date, hour"
+    return [dict(row) for row in db.execute(sql, (start, start, end, end))]
+
+
+def last_weather_date(db: sqlite3.Connection) -> str | None:
+    return db.execute("SELECT MAX(obs_date) FROM weather_hourly").fetchone()[0]
+
+
+# --- weekly reports ---------------------------------------------------------------------------
+
+def upsert_weekly_report(db: sqlite3.Connection, week_start: str, facts: dict[str, Any], body_md: str, generator: str, grounded: bool) -> None:
+    db.execute(
+        """INSERT INTO weekly_reports(week_start,facts_json,body_md,generator,grounded,created_at)
+        VALUES(?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+        ON CONFLICT(week_start) DO UPDATE SET facts_json=excluded.facts_json,body_md=excluded.body_md,
+            generator=excluded.generator,grounded=excluded.grounded,created_at=excluded.created_at""",
+        (week_start, _dump(facts), body_md, generator, int(grounded)),
+    )
+
+
+def _report(row: sqlite3.Row) -> dict[str, Any]:
+    return {"week_start": row["week_start"], "facts": json_load(row["facts_json"], {}), "body_md": row["body_md"],
+            "generator": row["generator"], "grounded": bool(row["grounded"]), "created_at": row["created_at"]}
+
+
+def list_weekly_reports(db: sqlite3.Connection, limit: int = 8) -> list[dict[str, Any]]:
+    return [_report(r) for r in db.execute("SELECT * FROM weekly_reports ORDER BY week_start DESC LIMIT ?", (limit,))]
+
+
+def get_weekly_report(db: sqlite3.Connection, week_start: str) -> dict[str, Any] | None:
+    row = db.execute("SELECT * FROM weekly_reports WHERE week_start=?", (week_start,)).fetchone()
+    return _report(row) if row else None
+
+
 def get_sync_state(db: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return {row["stream"]: dict(row) for row in db.execute("SELECT * FROM sync_state")}
 

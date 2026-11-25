@@ -115,6 +115,23 @@ def _m6_secrets(db: sqlite3.Connection) -> None:
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
 
 
+def _m7_weather(db: sqlite3.Connection) -> None:
+    """Hourly weather at the home city (Open-Meteo), for heat-adjusted performance."""
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS weather_hourly (
+            obs_date TEXT NOT NULL, hour INTEGER NOT NULL CHECK (hour BETWEEN 0 AND 23),
+            temp_c REAL, dew_point_c REAL, rh REAL, apparent_c REAL,
+            PRIMARY KEY (obs_date, hour))""")
+
+
+def _m8_weekly_reports(db: sqlite3.Connection) -> None:
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS weekly_reports (
+            week_start TEXT PRIMARY KEY, facts_json TEXT NOT NULL, body_md TEXT NOT NULL,
+            generator TEXT NOT NULL, grounded INTEGER NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+
+
 Migration = tuple[int, str, Callable[[sqlite3.Connection], None]]
 
 MIGRATIONS: list[Migration] = [
@@ -124,6 +141,8 @@ MIGRATIONS: list[Migration] = [
     (4, "home location for the expedition", _m4_home),
     (5, "predictions inbox for the ML service", _m5_predictions),
     (6, "secrets entered in the app", _m6_secrets),
+    (7, "hourly weather at home", _m7_weather),
+    (8, "weekly reports", _m8_weekly_reports),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

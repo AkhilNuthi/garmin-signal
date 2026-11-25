@@ -9,11 +9,13 @@ import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented, Skeleton,
 import { todayISO } from '../../lib/dates.js'
 import { browserTimezone, timezoneOptions } from '../../lib/timezones.js'
 import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/format.js'
+import { AssistantCard } from './AssistantCard.jsx'
 import { ForecastsCard } from './ForecastsCard.jsx'
 import page from '../page.module.css'
 import BackupCard from './BackupCard.jsx'
 import { PasswordCard } from './PasswordCard.jsx'
 import styles from './settings.module.css'
+import { WeatherCard } from './WeatherCard.jsx'
 
 const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', steps: 'Lifetime steps' }
 
@@ -39,10 +41,12 @@ export default function SettingsPage() {
             <ConnectionCard settings={settings.data} />
             <SyncCard settings={settings.data} />
             <ScheduleCard settings={settings.data} />
+            <AssistantCard settings={settings.data} />
           </div>
           <div className={page.stackLg}>
             <ExpeditionCard settings={settings.data} />
             <HomeCard live={settings.data.live_configured} />
+            <WeatherCard settings={settings.data} />
             <AppearanceCard />
             <ForecastsCard settings={settings.data} />
             <PrivacyCard settings={settings.data} />

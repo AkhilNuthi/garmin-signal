@@ -2,6 +2,36 @@
 
 All notable changes to Garmin Signal. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+AI features that stay on your computer by default, plus weather context.
+
+### Added
+- **Shared read-only tool layer** (`backend/app/agent/tools.py`): 16 tools over demo or live data, used by everything below. Arithmetic tools (`summarize_metric`, `compare_periods`, `tag_effect`) do the maths so models don't.
+- **MCP server:**
+  - `/mcp/` serves your data behind a rotatable agent token.
+  - `/mcp-demo/` serves the demo athlete openly.
+  - Settings → AI assistants copies ready-made Claude Code and Claude Desktop commands.
+- **Ask Signal** (`/ask`, `POST /api/ask`):
+  - Plain-English questions answered by a tool-calling model.
+  - Every number is checked against tool output (grounding), with one repair turn and a "Numbers verified" badge.
+  - Local **Ollama** by default (`qwen3:8b`). **Claude** is opt-in, with a privacy banner.
+- **Weekly report:**
+  - Written after Monday's sync from deterministic facts, grounded against them.
+  - Falls back to a template; shown on Today (`/api/reports/weekly`).
+- **Weather context** (opt-in):
+  - Hourly home-city weather from Open-Meteo, synced as a new stream.
+  - Heat-adjusted pace and personal heat sensitivity (95% bootstrap interval) on Training, with a weather chip on activities.
+  - Methodology in `docs/methodology/weather.md`.
+- **Evals:** 31 golden questions on the demo athlete with computed references, plus `python -m evals.run` and a manual CI job.
+- **Demo-only mode:** `SIGNAL_DEMO_ONLY=1` makes a read-only public showcase that never uses Claude.
+- **Compose:** an optional bundled `ollama` service (`--profile local-ai`). By default the app reaches an Ollama on the host.
+
+### Changed
+- **Schema v8:** new `weather_hourly` and `weekly_reports` tables.
+- **New preferences:** `weather_enabled`, `llm_provider`, `ollama_model`, `anthropic_model`.
+- **New dependencies:** `mcp` and `anthropic`.
+
 ## [0.7.0] - 2026-11-20
 
 Signal is now ready for Garmin owners who aren't developers: one-line install, setup in the browser, and no files to edit.

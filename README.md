@@ -2,7 +2,7 @@
 
 **Your Garmin data, finally readable.** Signal turns what your Garmin watch records into a daily journal, training trends, recovery guidance and a walk around the Earth, and it runs entirely on your own computer.
 
-- **Private:** your data is stored on your computer and never uploaded anywhere.
+- **Private:** your data is stored on your computer and never uploaded anywhere, unless you choose Claude for Ask Signal.
 - **Read-only:** Signal only reads from Garmin and never changes your account.
 - **Free and open:** no account and no subscription.
 
@@ -38,12 +38,13 @@ Want to look around first? Choose **Look around with demo data**. A made-up athl
 
 | Page | What it shows |
 | --- | --- |
-| **Today** | Readiness, steps, Body Battery, last night's sleep, intensity minutes, streaks and your latest session. |
+| **Today** | Readiness, steps, Body Battery, last night's sleep, intensity minutes, streaks, your latest session and last week's report. |
 | **Journal** | A notebook-style month calendar with workouts, step goals, records and your own mood and notes for each day. |
-| **Training** | Weekly volume by sport, training load, heart-rate zones, VO₂ max, personal records and a searchable activity log. |
+| **Training** | Weekly volume by sport, training load, heart-rate zones, VO₂ max, personal records, heat & humidity and a searchable activity log. |
 | **Recovery** | Nightly HRV against your normal range, sleep stages, resting heart rate, Body Battery and stress. |
 | **Expedition** | Your lifetime steps as a walk around the Earth on a 3D globe, with milestones from your home city outward. |
-| **Settings** | Garmin connection, sync schedule, password, backups, forecasts and theme. |
+| **Ask** | Ask your data questions in plain English ("How did I sleep last week vs the week before?"). Every number in an answer is checked against your data. |
+| **Settings** | Garmin connection, sync schedule, AI assistants, weather, password, backups, forecasts and theme. |
 
 Every number has a **Method** chip that explains how it's calculated and the science behind it ([full write-ups](docs/methodology/README.md)).
 
@@ -52,6 +53,19 @@ Every number has a **Method** chip that explains how it's calculated and the sci
 - **New data** arrives automatically every day at the time you chose, as long as Signal is running. Press **Sync** in the top bar any time to fetch it now.
 - **Signal keeps running** in the background and starts with Docker Desktop. To stop it, quit Docker Desktop.
 - **Forecasts (beta):** turn on in **Settings** to predict tomorrow's recovery and when you'll reach your next step milestone. The models are trained on this computer from your own history. A forecast only appears once it clearly beats a simple guess, which usually takes a few months of data.
+
+## AI features
+
+Signal's AI runs on **your computer by default**, using [Ollama](https://ollama.com). Nothing about the model is in the cloud unless you choose it.
+
+- **Ask Signal:** plain-English questions about your data. The model looks things up with read-only tools, and Signal checks that every number in the answer really came from your data before showing a **Numbers verified** badge.
+- **Weekly report:** every Monday, a short note on last week (what went well, what to watch, what's next), written from your numbers and checked the same way. Without a model, Signal writes it from a template.
+- **Use Signal from Claude and other AI assistants (MCP):** Settings → AI assistants gives you a one-line command to connect Claude Code or Claude Desktop to your data, read-only. See [docs/mcp.md](docs/mcp.md).
+- **Weather context:** switch on in Settings to add heat and humidity to outdoor workouts and learn how much heat slows *you* down. Only your home city's location is sent to Open-Meteo.
+
+**Setting up the local model:** install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:8b` once (about 5 GB). Signal finds it automatically. Prefer Claude? Choose it in Settings → AI assistants and paste an API key; your questions and the numbers that answer them are then sent to Anthropic.
+
+How it works, and how the models are evaluated: [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md) · [backend/evals](backend/evals/README.md).
 
 ## Updating
 

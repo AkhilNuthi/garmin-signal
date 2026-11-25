@@ -22,8 +22,22 @@ backend_test:
   script:
     - cd backend
     - pip install -r requirements-dev.txt
-    - ruff check app tests
+    - ruff check app tests evals
     - pytest
+
+# Ask Signal evals against Claude: manual, needs a masked ANTHROPIC_API_KEY CI variable. Costs a few cents.
+evals_claude:
+  stage: test
+  image: python:3.12-slim
+  when: manual
+  allow_failure: true
+  script:
+    - cd backend
+    - pip install -r requirements.txt
+    - python -m evals.run --provider anthropic --model claude-haiku-5-5 --limit 10
+  artifacts:
+    paths: [backend/evals/results/]
+    expire_in: 30 days
 
 frontend_check:
   stage: test

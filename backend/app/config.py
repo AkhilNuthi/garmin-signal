@@ -59,3 +59,8 @@ def shared_dir() -> Path | None:
     """SIGNAL_SHARED_DIR: folder shared with the ML worker (holds only its token file)."""
     value = os.getenv("SIGNAL_SHARED_DIR", "").strip()
     return Path(value) if value else None
+
+
+def demo_only() -> bool:
+    """SIGNAL_DEMO_ONLY=1: a public showcase. Only the synthetic athlete is served and nothing can be changed."""
+    return os.getenv("SIGNAL_DEMO_ONLY", "").strip().lower() in ("1", "true", "yes")

@@ -70,6 +70,22 @@ METHODS: dict[str, dict[str, Any]] = {
                  "Paluch et al. 2022, Lancet Public Health 7:e219",
                  "OpenStreetMap contributors (ODbL), via Nominatim", "Natural Earth populated places (public domain)", "GeoNames cities15000 (CC BY 4.0)"],
     },
+    "heat_adjustment": {
+        "version": "1.0", "grade": "H", "doc": "weather.md",
+        "summary": "Hourly temperature and dew point at your home city (Open-Meteo) averaged over the workout's hours. "
+                   "The expected slowdown comes from the temperature + dew point (°F) coaching chart: 0% at a sum of 100 "
+                   "rising to about 10% at 180, interpolated linearly. A rule of thumb, not a validated model.",
+        "refs": ["Ely et al. 2007, Med Sci Sports Exerc 39:487", "Open-Meteo historical weather API (CC BY 4.0)",
+                 "Temperature + dew point pace chart (coaching practice)"],
+    },
+    "heat_sensitivity": {
+        "version": "1.0", "grade": "H", "doc": "weather.md",
+        "summary": "Your efficiency factor (metres per minute per heartbeat) on outdoor runs is regressed on dew point, "
+                   "with a time trend for fitness. The effect per +5 °C dew point is shown with a 95% bootstrap interval, "
+                   "and only when 20+ runs give an interval that excludes zero.",
+        "refs": ["Allen & Coggan, Training and Racing with a Power Meter (efficiency factor)", "Ely et al. 2007, Med Sci Sports Exerc 39:487",
+                 "Efron & Tibshirani 1993, An Introduction to the Bootstrap"],
+    },
 }
 
 

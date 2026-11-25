@@ -11,6 +11,9 @@
 # This file works on its own in an empty folder; install/install.sh and install/install.ps1 use it that way.
 # Your data lives in the "garmin-data" volume and survives upgrades and container removal.
 # The forecasting worker starts too but stays idle until you turn on Forecasts in Settings.
+# Ask Signal and weekly reports use a local Ollama model: either Ollama installed on this computer
+# (the default, reached via host.docker.internal) or the bundled one:  docker compose --profile local-ai up -d
+# with OLLAMA_URL=http://ollama:11434 in .env, then:  docker compose exec ollama ollama pull qwen3:8b
 services:
   garmin-signal:
     image: registry.gitlab.com/nuthi.bng43/garmin_dashboard:${SIGNAL_VERSION:-latest}
@@ -25,6 +28,9 @@ services:
     environment:
       GARMIN_SIGNAL_DB: /app/data/garmin_signal.sqlite3
       SIGNAL_SHARED_DIR: /app/shared
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets Linux reach an Ollama on the host, as Docker Desktop does
     volumes:
       - garmin-data:/app/data
       - garmin-shared:/app/shared
@@ -58,7 +64,16 @@ services:
     volumes:
       - garmin-ml:/data
 
+  # Optional bundled Ollama for Ask Signal (CPU by default). Not published on the host network.
+  ollama:
+    profiles: ["local-ai"]
+    image: ollama/ollama:0.40.17
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+
 volumes:
+  ollama-models:
   garmin-data:
   garmin-ml:
   garmin-shared:

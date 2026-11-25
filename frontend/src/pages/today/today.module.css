@@ -298,3 +298,30 @@
   .teaser { grid-template-columns: 1fr; }
   .teaser > svg { display: none; }
 }
+
+.report {
+  display: grid;
+  gap: 8px;
+  line-height: 1.55;
+}
+
+.report h4 {
+  font: 700 13px var(--font-heading);
+  margin-top: 6px;
+}
+
+.report ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+}
+
+.weekSelect {
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}

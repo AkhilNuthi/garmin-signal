@@ -6,7 +6,7 @@ dicts produced by ``app.services``; their shapes are documented in API_ENDPOINTS
 from __future__ import annotations
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
@@ -51,6 +51,10 @@ class PreferencesPatch(BaseModel):
     timezone: str | None = Field(default=None, max_length=64)
     check_updates: bool | None = None
     forecasts_enabled: bool | None = None
+    weather_enabled: bool | None = None
+    llm_provider: Literal["ollama", "anthropic", "off"] | None = None
+    ollama_model: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9._:/-]+$")
+    anthropic_model: str | None = Field(default=None, max_length=80, pattern=r"^claude-[a-z0-9.-]+$")
 
     @field_validator("timezone")
     @classmethod
@@ -153,3 +157,5 @@ class SettingsResponse(BaseModel):
     data_range: dict[str, str | None]
     sync: list[SyncStreamStatus]
     forecasts: ForecastsStatus
+    weather_enabled: bool = False
+    assistant: dict[str, Any] = {}

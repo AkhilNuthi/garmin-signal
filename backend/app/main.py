@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
-from . import auth, config, scheduler, settings_store
+from . import auth, config, mcp_server, scheduler, settings_store
 from .api import ROUTERS
 from .database import init_db
 from .observability import configure_logging, logger
@@ -22,6 +22,8 @@ from .observability import configure_logging, logger
 configure_logging()
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+MCP_MOUNTS = {"/mcp": mcp_server.MCPMount(mcp_server.build_mcp("live")),
+              "/mcp-demo": mcp_server.MCPMount(mcp_server.build_mcp("demo"))}
 
 
 class SPAStaticFiles(StaticFiles):
@@ -45,7 +47,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     except OSError as exc:
         logger.warning("could not write the ML token file", extra={"error_type": type(exc).__name__})
     task = scheduler.start()
-    yield
+    async with AsyncExitStack() as stack:
+        for mount in MCP_MOUNTS.values():
+            await stack.enter_async_context(mount.running())
+        yield
     if task:
         task.cancel()
 
@@ -93,6 +98,8 @@ def create_app() -> FastAPI:
 
     for router in ROUTERS:
         app.include_router(router)
+    for path, mount in MCP_MOUNTS.items():
+        app.mount(path, mount)
     if STATIC_DIR.exists():
         app.mount("/", SPAStaticFiles(directory=STATIC_DIR, html=True), name="web")
     return app

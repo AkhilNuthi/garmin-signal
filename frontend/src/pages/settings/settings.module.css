@@ -47,3 +47,14 @@
 .homeForm > button {
   min-height: 38px;
 }
+
+.token {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+}

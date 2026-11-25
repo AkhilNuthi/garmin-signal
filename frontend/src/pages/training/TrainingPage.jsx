@@ -14,6 +14,7 @@ import { formatDate, formatDuration, formatNumber, formatPace, formatTime, human
 import page from '../page.module.css'
 import { ActivityLog } from './ActivityLog.jsx'
 import { ForecastCard } from './ForecastCard.jsx'
+import { HeatCard } from './HeatCard.jsx'
 import styles from './training.module.css'
 
 const PERIODS = [[30, '30 days'], [90, '90 days'], [365, '1 year']]
@@ -71,6 +72,7 @@ function TrainingContent({ data, sport }) {
         <Vo2Card series={data.vo2max} />
         <RecordsCard records={data.records} prCount={data.pr_count} />
       </div>
+      <HeatCard days={data.period_days} />
       <ActivityLog key={`${data.period_days}-${sport}`} days={data.period_days} sport={sport} />
     </>
   )

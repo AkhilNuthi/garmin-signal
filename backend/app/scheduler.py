@@ -15,6 +15,7 @@ from . import clock, settings_store
 from .garmin import GarminApiError, GarminClient
 from .observability import logger
 from .services import sync as sync_service
+from .services import weekly
 
 
 def daily_time() -> time | None:
@@ -38,6 +39,7 @@ def sync_once() -> None:
     try:
         report = sync_service.run_sync(GarminClient(), today=clock.today())
         logger.info("scheduled sync complete", extra={"rows": sum(s["rows"] for s in report.get("streams", []))})
+        weekly.generate_if_due(clock.today())  # last week's report, once; never raises
     except sync_service.SyncInProgress:
         logger.info("scheduled sync skipped: another sync is running")
     except GarminApiError as exc:

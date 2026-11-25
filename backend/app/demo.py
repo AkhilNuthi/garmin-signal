@@ -5,7 +5,9 @@ story: a multisport runner ~700 days into their step expedition.
 """
 from __future__ import annotations
 
+import math
 import random
+import statistics
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -43,6 +45,7 @@ class DemoDataset:
     entries: list[dict[str, Any]] = field(default_factory=list)
     results: list[dict[str, Any]] = field(default_factory=list)
     preferences: dict[str, Any] = field(default_factory=dict)
+    weather: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _zones(rng: random.Random, seconds: float, hr: float) -> dict[str, float]:
@@ -143,6 +146,34 @@ def _entries(today: date) -> list[dict[str, Any]]:
              "updated_at": None} for offset, mood, energy, note, tags in JOURNAL_NOTES]
 
 
+def _weather(today: date, activities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Synthetic hourly weather (warm, humid city with seasons and a daily cycle).
+
+    On run days the dew point also tracks how efficient that run was, so the demo shows a heat effect.
+    That coupling is invented for the demo; it says nothing about real physiology.
+    """
+    rng = random.Random(7)  # separate stream: the other demo data must not change
+    runs = {a["start_date"]: a["average_speed"] * 60 / a["average_hr"] for a in activities
+            if a["sport"] == "Run" and a.get("average_speed") and a.get("average_hr")}
+    mean_ef = statistics.fmean(runs.values()) if runs else 1.0
+    rows = []
+    for offset in range(ACTIVITY_WEEKS * 7 + 6, -1, -1):
+        day = today - timedelta(days=offset)
+        season = math.sin(2 * math.pi * (day.timetuple().tm_yday - 110) / 365)
+        mean_t = 25 + 4 * season + rng.gauss(0, 1.2)
+        mean_dew = mean_t - 7 + rng.gauss(0, 1.5)
+        if day.isoformat() in runs:
+            mean_dew -= (runs[day.isoformat()] - mean_ef) / mean_ef * 150
+            mean_dew = max(5.0, min(mean_t + 2, mean_dew))
+        for hour in range(24):
+            t = mean_t + 5 * math.sin(2 * math.pi * (hour - 9) / 24)
+            dew = min(t, mean_dew + rng.gauss(0, 0.3))
+            rh = 100 * math.exp(17.625 * dew / (243.04 + dew)) / math.exp(17.625 * t / (243.04 + t))
+            rows.append({"obs_date": day.isoformat(), "hour": hour, "temp_c": round(t, 1), "dew_point_c": round(dew, 1),
+                         "rh": round(rh), "apparent_c": round(t + 0.33 * (rh / 100 * 6.105 * math.exp(17.27 * t / (237.7 + t))) - 4, 1)})
+    return rows
+
+
 @lru_cache(maxsize=2)
 def dataset(today: date) -> DemoDataset:
     rng = random.Random(42)
@@ -156,5 +187,6 @@ def dataset(today: date) -> DemoDataset:
             {"result_id": 1, "event_date": (today - timedelta(days=48)).isoformat(), "distance_meters": 5000, "time_seconds": 1510, "label": "5K time trial"},
             {"result_id": 2, "event_date": (today - timedelta(days=19)).isoformat(), "distance_meters": 10000, "time_seconds": 3240, "label": "10K race"},
         ],
+        weather=_weather(today, activities),
         preferences={"garmin_10k_minutes": 53.0, "journey_start_date": (today - timedelta(days=JOURNEY_DAYS - 1)).isoformat()},
     )

@@ -17,6 +17,10 @@ export const keys = {
   predictions: ['predictions'],
   achievements: mode => ['achievements', mode],
   results: mode => ['results', mode],
+  weather: (mode, days) => ['weather', mode, days],
+  reports: mode => ['reports', mode],
+  llmStatus: ['llm', 'status'],
+  agentToken: ['agent', 'token'],
 }
 
 function useModeQuery(key, path, params, options = {}) {
@@ -82,7 +86,7 @@ function useLiveMutation(fn, invalidate) {
 }
 
 /** Everything derived from synced data changes after a sync. */
-const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'recovery', 'journey', 'achievements']
+const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'recovery', 'journey', 'achievements', 'weather', 'reports']
 
 export const useSync = () => useLiveMutation(body => request('/api/sync', { method: 'POST', body }), ALL_DATA)
 /** Background sync (onboarding): start it, then poll its progress every second while it runs. */
@@ -109,7 +113,7 @@ export const useSyncProgress = enabled => {
 }
 export const useStepsBackfill = () => useLiveMutation(() => request('/api/sync/steps', { method: 'POST', body: {} }), ['settings', 'journey', 'today', 'achievements', 'journal'])
 export const useSavePreferences = () =>
-  useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today', 'updates'])
+  useLiveMutation(patch => request('/api/preferences', { method: 'PUT', body: patch }), ['settings', 'training', 'journey', 'today', 'updates', 'weather', 'llm'])
 export const useConnect = () =>
   useLiveMutation(apiKey => request('/api/connection', { method: 'PUT', body: { api_key: apiKey } }), ['settings'])
 export const useDisconnect = () => useLiveMutation(() => request('/api/connection', { method: 'DELETE' }), ['settings'])
@@ -134,3 +138,33 @@ export const useAddResult = () =>
   useLiveMutation(body => request('/api/results', { method: 'POST', body, params: { mode: 'live' } }), ['results', 'training'])
 export const useDeleteResult = () =>
   useLiveMutation(id => request(`/api/results/${id}`, { method: 'DELETE', params: { mode: 'live' } }), ['results', 'training'])
+
+// --- AI assistants, weather and weekly reports ---------------------------------------------------
+
+export const useWeather = (days = 90) =>
+  useModeQuery(mode => keys.weather(mode, days), '/api/weather/activities', { days }, { placeholderData: keepPreviousData })
+export const useWeeklyReports = () => useModeQuery(keys.reports, '/api/reports/weekly', { limit: 8 })
+export const useRegenerateReport = () =>
+  useLiveMutation(({ weekStart, useModel = true }) =>
+    request(`/api/reports/weekly/${weekStart}/regenerate`, { method: 'POST', params: { mode: 'live', use_model: useModel } }), ['reports'])
+
+export const useLlmStatus = () => useQuery({ queryKey: keys.llmStatus, queryFn: ({ signal }) => request('/api/llm/status', { signal }), staleTime: 30_000 })
+export const useSaveAnthropicKey = () =>
+  useLiveMutation(key => request('/api/llm/anthropic-key', { method: 'PUT', body: { key } }), ['settings', 'llm'])
+export const useClearAnthropicKey = () => useLiveMutation(() => request('/api/llm/anthropic-key', { method: 'DELETE' }), ['settings', 'llm'])
+
+export const useAgentToken = enabled =>
+  useQuery({ queryKey: keys.agentToken, queryFn: ({ signal }) => request('/api/agent/token', { signal }), enabled, staleTime: Infinity })
+export const useRotateAgentToken = () => {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => request('/api/agent/token/rotate', { method: 'POST' }),
+    onSuccess: data => client.setQueryData(keys.agentToken, data),
+  })
+}
+
+/** Ask Signal: one question (plus recent turns for context) about the current data mode. */
+export const useAsk = () => {
+  const { mode } = useMode()
+  return useMutation({ mutationFn: ({ question, history }) => request('/api/ask', { method: 'POST', body: { question, history }, params: { mode } }) })
+}

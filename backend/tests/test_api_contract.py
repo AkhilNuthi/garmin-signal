@@ -67,7 +67,7 @@ def test_results_can_be_added_and_deleted(client):
 
 def test_settings_report_schema_and_sync_state(client):
     data = client.get("/api/settings").json()
-    assert data["schema_version"] == 6 and data["live_configured"] is False and data["sync"] == []
+    assert data["schema_version"] == 8 and data["live_configured"] is False and data["sync"] == []
 
 
 def test_spa_fallback_serves_client_routes_but_not_unknown_api(tmp_path, monkeypatch):

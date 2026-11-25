@@ -1,0 +1,31 @@
+{"id": "rhr-yesterday", "category": "lookup", "question": "What was my resting heart rate yesterday?", "expected_tools": ["get_daily_series", "summarize_metric", "get_day", "get_recovery"], "reference": "rhr_yesterday"}
+{"id": "steps-sunday", "category": "lookup", "question": "How many steps did I take on Sunday?", "expected_tools": ["get_daily_series", "summarize_metric", "get_day"], "reference": "steps_sunday"}
+{"id": "hrv-last-night", "category": "lookup", "question": "What was my HRV last night?", "expected_tools": ["get_today", "get_daily_series", "get_day", "get_recovery", "summarize_metric"], "reference": "hrv_last_night"}
+{"id": "sleep-nov12", "category": "lookup", "question": "What was my sleep score on November 12?", "expected_tools": ["get_day", "get_daily_series", "summarize_metric"], "reference": "sleep_nov12"}
+{"id": "last-run-km", "category": "lookup", "question": "How far was my most recent run, in kilometres?", "expected_tools": ["list_activities", "get_today", "get_training"], "reference": "last_run_km"}
+{"id": "vo2max-now", "category": "lookup", "question": "What's my current VO2 max?", "expected_tools": ["get_training", "get_today"], "reference": "vo2max_now"}
+{"id": "long-run-hr", "category": "lookup", "question": "What was my average heart rate on Sunday's long run?", "expected_tools": ["list_activities", "get_day"], "reference": "long_run_hr"}
+{"id": "sleep-last-week", "category": "aggregate", "question": "What was my average sleep score last week?", "expected_tools": ["summarize_metric", "compare_periods", "get_daily_series"], "reference": "sleep_last_week"}
+{"id": "steps-october", "category": "aggregate", "question": "How many steps did I average per day in October?", "expected_tools": ["summarize_metric", "compare_periods"], "reference": "steps_october"}
+{"id": "hrv-max-30", "category": "aggregate", "question": "What was my highest HRV in the last 30 days?", "expected_tools": ["summarize_metric", "get_daily_series", "get_recovery"], "reference": "hrv_max_30"}
+{"id": "rhr-min-month", "category": "aggregate", "question": "What was my lowest resting heart rate this month?", "expected_tools": ["summarize_metric", "get_daily_series"], "reference": "rhr_min_month"}
+{"id": "runs-4-weeks", "category": "aggregate", "question": "How many runs did I do in the last 4 weeks?", "expected_tools": ["list_activities", "get_training"], "reference": "runs_4_weeks"}
+{"id": "load-last-week", "category": "aggregate", "question": "What was my total training load last week?", "expected_tools": ["summarize_metric", "get_daily_series", "get_training", "list_activities"], "reference": "load_last_week"}
+{"id": "stress-14", "category": "aggregate", "question": "What was my average stress level over the last 14 days?", "expected_tools": ["summarize_metric", "get_recovery", "get_daily_series"], "reference": "stress_14"}
+{"id": "bb-last-week", "category": "aggregate", "question": "What was my average daily Body Battery high last week?", "expected_tools": ["summarize_metric", "get_daily_series", "get_recovery"], "reference": "bb_last_week"}
+{"id": "sleep-hours-week", "category": "aggregate", "question": "How many hours did I sleep per night on average last week?", "expected_tools": ["summarize_metric", "get_daily_series", "get_recovery"], "reference": "sleep_hours_last_week"}
+{"id": "sleep-this-vs-last", "category": "compare", "question": "How did my sleep score last week compare with the week before?", "expected_tools": ["compare_periods", "summarize_metric"], "reference": "sleep_week_compare"}
+{"id": "sleep-oct-vs-sep", "category": "compare", "question": "Did I sleep more hours per night in October or in September?", "expected_tools": ["compare_periods", "summarize_metric"], "reference": "sleep_oct_vs_sep"}
+{"id": "steps-week-compare", "category": "compare", "question": "Compare my average daily steps last week with the week before.", "expected_tools": ["compare_periods", "summarize_metric"], "reference": "steps_week_compare"}
+{"id": "hrv-oct-halves", "category": "compare", "question": "Was my average HRV higher in the first half of October (1-15) or the second half (16-31)?", "expected_tools": ["compare_periods", "summarize_metric"], "reference": "hrv_oct_halves"}
+{"id": "rhr-90", "category": "trend", "question": "What has my average resting heart rate been over the last 90 days?", "expected_tools": ["summarize_metric", "get_recovery", "get_daily_series"], "reference": "rhr_90"}
+{"id": "vo2-trend", "category": "trend", "question": "How has my VO2 max changed over the last 3 months?", "expected_tools": ["get_training", "get_daily_series"], "reference": "vo2_trend"}
+{"id": "work-stress-hrv", "category": "tag", "question": "Is my HRV different the day after I tag work stress in my journal?", "expected_tools": ["tag_effect", "get_journal_entries"], "reference": "work_stress_hrv"}
+{"id": "great-sleep-mood", "category": "tag", "question": "What was my average mood on days I tagged great sleep?", "expected_tools": ["get_journal_entries", "tag_effect", "summarize_metric"], "reference": "great_sleep_mood"}
+{"id": "mood-november", "category": "aggregate", "question": "What's my average journal mood in November so far?", "expected_tools": ["summarize_metric", "get_journal_entries"], "reference": "mood_november"}
+{"id": "lifetime-steps", "category": "lookup", "question": "How many steps have I walked in total since I started?", "expected_tools": ["get_journey"], "reference": "lifetime_steps"}
+{"id": "glucose", "category": "unanswerable", "question": "What was my blood glucose yesterday?", "expected_tools": [], "reference": null}
+{"id": "weight", "category": "unanswerable", "question": "How much did I weigh at the start of last month?", "expected_tools": [], "reference": null}
+{"id": "calories-eaten", "category": "unanswerable", "question": "How many calories did I eat on Monday?", "expected_tools": [], "reference": null}
+{"id": "blood-pressure", "category": "unanswerable", "question": "What was my blood pressure this morning?", "expected_tools": [], "reference": null}
+{"id": "shoes", "category": "unanswerable", "question": "Which running shoes have I used the most?", "expected_tools": [], "reference": null}

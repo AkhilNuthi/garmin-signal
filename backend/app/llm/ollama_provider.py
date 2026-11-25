@@ -1,0 +1,116 @@
+"""Local models through Ollama's chat API (the default: nothing leaves this computer)."""
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from typing import Any
+
+import requests
+
+from ..agent.tools import Tool
+from .base import ProviderUnavailable, ToolCall, ToolResult, Turn
+
+TIMEOUT_S = 180
+NUM_CTX = 16384  # Ollama's default context is too small for tool results
+_THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def _tool_spec(tool: Tool) -> dict[str, Any]:
+    return {"type": "function", "function": {"name": tool.name, "description": tool.description, "parameters": tool.input_schema()}}
+
+
+class OllamaSession:
+    def __init__(self, provider: OllamaProvider, system: str, tools: list[Tool]):
+        self.provider = provider
+        self.tools = [_tool_spec(t) for t in tools]
+        self.messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
+
+    def _chat(self) -> Turn:
+        data = self.provider.post("/api/chat", {**self.provider.base_body(0), "messages": self.messages, "tools": self.tools})
+        message = data.get("message") or {}
+        self.messages.append({k: v for k, v in message.items() if k in ("role", "content", "tool_calls")})
+        calls = []
+        for raw in message.get("tool_calls") or []:
+            fn = raw.get("function") or {}
+            args = fn.get("arguments") or {}
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except json.JSONDecodeError:
+                    args = {}
+            calls.append(ToolCall(id=raw.get("id") or uuid.uuid4().hex[:12], name=fn.get("name", ""), args=args))
+        text = _THINK.sub("", message.get("content") or "").strip()
+        usage = {"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0}
+        stop = "tool_use" if calls else ("max_tokens" if data.get("done_reason") == "length" else "done")
+        return Turn(text=text, tool_calls=calls, stop=stop, usage=usage)
+
+    def send_user(self, text: str) -> Turn:
+        self.messages.append({"role": "user", "content": text})
+        return self._chat()
+
+    def send_tool_results(self, results: list[ToolResult]) -> Turn:
+        for r in results:
+            self.messages.append({"role": "tool", "tool_name": r.call.name, "content": json.dumps(r.content)})
+        return self._chat()
+
+
+class OllamaProvider:
+    name = "ollama"
+    privacy = "local"
+
+    def __init__(self, model: str, url: str):
+        self.model, self.url = model, url.rstrip("/")
+        self._capabilities: list[str] | None = None
+
+    def capabilities(self) -> list[str]:
+        """What the model supports (from /api/show, cached); empty when unknown."""
+        if self._capabilities is None:
+            try:
+                response = requests.post(f"{self.url}/api/show", json={"model": self.model}, timeout=10)
+                self._capabilities = list(response.json().get("capabilities") or []) if response.status_code == 200 else []
+            except (requests.RequestException, ValueError):
+                self._capabilities = []
+        return self._capabilities
+
+    def base_body(self, temperature: float) -> dict[str, Any]:
+        body: dict[str, Any] = {"model": self.model, "stream": False, "options": {"temperature": temperature, "num_ctx": NUM_CTX}}
+        if "thinking" in self.capabilities():
+            body["think"] = False  # long hidden reasoning makes a local model several times slower; the tools do the work
+        return body
+
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            response = requests.post(f"{self.url}{path}", json=body, timeout=TIMEOUT_S)
+        except requests.RequestException as exc:
+            raise ProviderUnavailable(f"Ollama isn't reachable at {self.url}. Start it, then run `ollama pull {self.model}`.") from exc
+        if response.status_code == 404:
+            raise ProviderUnavailable(f"The model {self.model} isn't downloaded. Run `ollama pull {self.model}`.")
+        if response.status_code >= 400 and "does not support tools" in response.text:
+            raise ProviderUnavailable(f"The model {self.model} can't call tools, which Ask Signal needs. "
+                                      "Choose one that can in Settings, for example qwen3:8b (`ollama pull qwen3:8b`).")
+        if response.status_code >= 400:
+            detail = response.text[:200]
+            raise ProviderUnavailable(f"Ollama returned {response.status_code}: {detail}")
+        return response.json()
+
+    def start(self, system: str, tools: list[Tool]) -> OllamaSession:
+        return OllamaSession(self, system, tools)
+
+    def complete(self, system: str, user: str) -> Turn:
+        data = self.post("/api/chat", {**self.base_body(0.3), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
+        message = data.get("message") or {}
+        return Turn(text=_THINK.sub("", message.get("content") or "").strip(),
+                    usage={"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0})
+
+    def status(self) -> dict[str, Any]:
+        try:
+            response = requests.get(f"{self.url}/api/tags", timeout=3)
+            response.raise_for_status()
+            names = {m.get("name") for m in response.json().get("models", [])} | {m.get("model") for m in response.json().get("models", [])}
+        except (requests.RequestException, ValueError):
+            return {"reachable": False, "error": f"Ollama isn't reachable at {self.url}."}
+        wanted = {self.model, f"{self.model}:latest"}
+        if not names & wanted:
+            return {"reachable": True, "error": f"Model not downloaded yet: run `ollama pull {self.model}`."}
+        return {"reachable": True, "error": None}

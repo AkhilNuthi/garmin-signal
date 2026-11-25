@@ -37,7 +37,7 @@ Every write endpoint returns **403** in demo mode.
 | --- | --- |
 | `GET /api/health` | Reports that the backend is responding, with its version. |
 | `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range, per-stream sync state and `forecasts` (`enabled`, `last_prediction_at`). |
-| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`, `forecasts_enabled`; `null` clears a value. |
+| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`, `forecasts_enabled`, `weather_enabled`, `llm_provider` (`ollama`, `anthropic` or `off`), `ollama_model`, `anthropic_model`; `null` clears a value. |
 | `GET /api/logs?limit&level` | Recent redacted backend diagnostics, optionally filtered by severity. |
 | `GET /api/updates` | `{current, latest, available, url, checked_at, error}`. Asks GitLab (`nuthi.bng43/garmin_dashboard` releases, falling back to `vX.Y.Z` tags) with a plain GET and `User-Agent: garmin-signal/<version>`; cached 12 h (15 min after a failure), 5 s timeout. Network problems give `available: false` and a short `error`, never a 500. Off when the `check_updates` preference is `false` or `SIGNAL_UPDATE_CHECK=off` (the environment wins); then no request is made. |
 | `GET /api/backup` | Downloads a consistent snapshot of the database as `garmin-signal-backup-YYYY-MM-DD.sqlite3`. The `secrets` table (Garmin key) is emptied in the copy. |
@@ -121,6 +121,31 @@ Off by default. Once a password is set, every `/api/*` request needs a session c
 - The session cookie is `HttpOnly`, `SameSite=Strict` and lasts 30 days. It is HMAC-signed with a random key kept in the database, so restarts keep you signed in.
 - After 5 wrong passwords in a row, sign-in is locked for 30 seconds, then 60, 120 and so on, up to an hour. A correct password resets the counter.
 - **Forgotten password:** start the app once with `SIGNAL_RESET_PASSWORD=1` (in `.env`, or `docker compose run -e SIGNAL_RESET_PASSWORD=1 …`). This removes the password and logs a warning. Remove the variable again afterwards, otherwise every restart turns the password off.
+
+## AI assistants, weather and weekly reports
+
+All AI features run on one set of **read-only tools** (`backend/app/agent/tools.py`), shared by MCP, Ask Signal and the weekly report. Tools never return raw Garmin payloads or coordinates, and they do the arithmetic (`summarize_metric`, `compare_periods`, `tag_effect`) so a model never has to.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/mcp/` | MCP (streamable HTTP, stateless, JSON responses) over **your own data**. Always needs `Authorization: Bearer <agent token>`, password or not. **401** otherwise. Accepts only localhost `Host` headers plus `SIGNAL_ALLOWED_HOSTS`. |
+| `POST` | `/mcp-demo/` | The same tools over the **demo athlete**, with no token. |
+| `GET` | `/api/agent/token` | `{token, mcp_url, demo_mcp_url}` for Settings → AI assistants. Live only (**403** in demo mode). |
+| `POST` | `/api/agent/token/rotate` | New agent token; the old one stops working at once. |
+| `POST` | `/api/ask?mode=` | Body `{question (1–500 chars), history? (≤6 {role, text})}`. Returns `{answer, sources: [{tool, args, ok}], grounding: {checked, unsupported, verified, repaired?}, provider, model, privacy, rounds, usage, latency_ms}`. **503** when the model is off or unreachable (the detail says how to fix it), **409** while another question is being answered. |
+| `GET` | `/api/llm/status` | `{provider, model, reachable, error, privacy ("local" \| "sent_to_anthropic" \| null), anthropic_key_source, ollama_url}`. |
+| `PUT` | `/api/llm/anthropic-key` | Body `{key}`. Checked with Anthropic (a model listing, no tokens billed) before saving; **400** if rejected. |
+| `DELETE` | `/api/llm/anthropic-key` | Removes the saved key (**204**). |
+| `GET` | `/api/weather/activities?days=7–730` | Outdoor workouts with `conditions` (temp, dew point, humidity, apparent temp), `heat_penalty_pct` and `adjusted_pace_s_per_km`, plus `points` (run efficiency vs dew point), `sensitivity` and `methodology`. `enabled`/`has_home` say why it may be empty. |
+| `GET` | `/api/reports/weekly?mode=&limit=1–52` | Stored reports, newest first. Demo mode builds the template for the last 4 weeks on the fly. |
+| `GET` | `/api/reports/weekly/{monday}` | One report (**404** if not written yet; **422** if not a Monday). |
+| `POST` | `/api/reports/weekly/{monday}/regenerate?use_model=true` | Writes or rewrites a report from your data. Live only. |
+
+- **Grounding.** After a model answers, every number in the text is matched against the tool outputs, allowing for rounding, unit conversions (seconds → minutes/hours, metres → km, speed → pace) and 1% tolerance. Dates and years are skipped. Unsupported numbers trigger one repair turn; `grounding.verified` reports the final state.
+- **Providers.** `ollama` (default, local) or `anthropic` (opt-in), chosen with the `llm_provider` preference or `LLM_PROVIDER`. Models come from `ollama_model` / `anthropic_model` or `LLM_MODEL`.
+- **Weekly reports** are written after the first scheduled sync each Monday, for the week before, if that week has data. The model writes from a facts JSON and is grounded against it; if it invents numbers twice, the deterministic template is stored instead (`generator: "template"`).
+- **Weather** (opt-in via the `weather_enabled` preference) syncs hourly Open-Meteo weather for the **home city**, rounded to 2 decimals, as the `weather` stream. A failure never fails a sync.
+- **`SIGNAL_DEMO_ONLY=1`** turns the app into a public showcase. Every request is served from the demo athlete; writes other than `/api/ask` return **403**, as do backups, logs, `/api/v1`, `/api/agent` and `/mcp`; and Claude is never used.
 
 ## ML service hooks (v1)
 

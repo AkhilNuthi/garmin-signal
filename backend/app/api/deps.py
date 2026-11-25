@@ -5,21 +5,21 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, Header, HTTPException, Query
 
-from .. import clock, settings_store
+from .. import clock, config, settings_store
 from ..services.datasource import DataSource, get_source
 
 Mode = Annotated[Literal["demo", "live"], Query(description="demo = synthetic athlete, live = locally synced Garmin data")]
 
 
 def source(mode: Mode = "demo") -> DataSource:
-    return get_source(mode, clock.today())
+    return get_source("demo" if config.demo_only() else mode, clock.today())
 
 
 Source = Annotated[DataSource, Depends(source)]
 
 
 def require_live(mode: Annotated[Literal["demo", "live"], Query()] = "live") -> None:
-    if mode == "demo":
+    if mode == "demo" or config.demo_only():
         raise HTTPException(status_code=403, detail="Demo mode is read-only.")
 
 
