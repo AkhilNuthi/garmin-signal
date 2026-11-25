@@ -91,6 +91,9 @@ export default function ExplorerMap({ tiles, lines = [], track, zones = [], draf
       map.on('style.load', () => { addOverlays(map); setStyleVersion(v => v + 1) })
       map.on('click', e => pickRef.current?.({ lat: e.lngLat.lat, lon: e.lngLat.lng }))
       map.on('error', e => { if (!map.isStyleLoaded()) console.warn('map style failed', e?.error?.message) })
+      const observer = new ResizeObserver(() => map.resize())
+      observer.observe(container.current)
+      map.once('remove', () => observer.disconnect())
       mapRef.current = map
       setStatus('ready')
     }).catch(() => !cancelled && setStatus('failed'))

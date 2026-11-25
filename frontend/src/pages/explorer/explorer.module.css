@@ -29,9 +29,10 @@
   margin-bottom: 10px;
 }
 
+/* Explicit size: maplibre-gl.css (loaded later) sets position: relative on the container. */
 .map {
-  position: absolute;
-  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .mapSkeleton {
