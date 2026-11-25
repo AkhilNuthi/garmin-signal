@@ -29,3 +29,11 @@
 {"id": "calories-eaten", "category": "unanswerable", "question": "How many calories did I eat on Monday?", "expected_tools": [], "reference": null}
 {"id": "blood-pressure", "category": "unanswerable", "question": "What was my blood pressure this morning?", "expected_tools": [], "reference": null}
 {"id": "shoes", "category": "unanswerable", "question": "Which running shoes have I used the most?", "expected_tools": [], "reference": null}
+{"id": "deep-sleep-last-week", "category": "aggregate", "question": "How much deep sleep did I average last week?", "expected_tools": ["summarize_metric", "get_daily_series", "metric_by_period"], "reference": "deep_sleep_last_week"}
+{"id": "run-pace-month", "category": "aggregate", "question": "What was my average running pace this month?", "expected_tools": ["summarize_metric", "metric_by_period", "list_activities"], "reference": "run_pace_month"}
+{"id": "run-km-weekly-oct", "category": "aggregate", "question": "How many km did I run each week in October?", "expected_tools": ["metric_by_period"], "reference": "run_km_weeks_october"}
+{"id": "longest-run-90", "category": "lookup", "question": "What was my longest run in the last 90 days?", "expected_tools": ["top_activities", "list_activities"], "reference": "longest_run_90"}
+{"id": "best-sleep-30", "category": "lookup", "question": "Which night in the last 30 days had my best sleep score, and what was it?", "expected_tools": ["top_days", "get_daily_series"], "reference": "best_sleep_30"}
+{"id": "best-5k", "category": "lookup", "question": "What's my best 5K time?", "expected_tools": ["get_race_results", "get_training"], "reference": "best_5k"}
+{"id": "load-hrv-corr", "category": "trend", "question": "Over the last 90 days, does a high training load go with lower HRV the next day?", "expected_tools": ["correlate"], "reference": "load_hrv_corr"}
+{"id": "vo2max-trend", "category": "trend", "question": "What was my average VO2 max in October?", "expected_tools": ["summarize_metric", "get_daily_series", "metric_by_period", "get_training"], "reference": "vo2max_october"}

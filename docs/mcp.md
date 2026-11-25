@@ -51,6 +51,12 @@ Keep the trailing slash in the URL (`/mcp/`). Use **Rotate** in Settings if the 
 | `get_journal_entries` | Mood, energy, tags and notes between two dates |
 | `get_daily_series` | One value per day for a metric |
 | `summarize_metric` | n, mean, median, min, max, sd of a metric over a window |
+| `metric_by_period` | A metric totalled and averaged per week or month |
+| `top_days` | Best or worst N days for a metric |
+| `top_activities` | Longest, fastest, hardest N workouts |
+| `correlate` | Correlation between two daily metrics, with an optional lag (association only) |
+| `get_activity` | One workout in full: numbers, RPE and note, weather |
+| `get_race_results` | Logged races and time trials, best time per distance |
 | `compare_periods` | Two windows side by side, with difference and % change |
 | `tag_effect` | A metric on days after a journal tag vs other days (association only) |
 | `get_journey` | Lifetime steps as a walk around the Earth |
@@ -60,7 +66,11 @@ Keep the trailing slash in the URL (`/mcp/`). Use **Rotate** in Settings if the 
 | `get_weekly_report` | A Monday-to-Sunday report: facts plus the written summary |
 | `get_forecasts` | Signal ML forecasts, when switched on |
 
-Metrics for the series tools: `hrv_ms`, `resting_hr`, `sleep_score`, `sleep_hours`, `body_battery`, `stress`, `steps`, `training_load`, `active_minutes`, `mood`, `energy`.
+Metrics for the series tools (`get_daily_series`, `summarize_metric`, `compare_periods`, `metric_by_period`, `top_days`, `correlate`, `tag_effect`):
+
+- **Wellness:** `hrv_ms`, `hrv_weekly_avg`, `resting_hr`, `sleep_score`, `sleep_hours`, `deep_sleep_hours`, `rem_sleep_hours`, `light_sleep_hours`, `awake_hours`, `sleep_need_hours`, `body_battery`, `body_battery_low`, `body_battery_charged`, `body_battery_drained`, `stress`, `spo2`, `respiration`, `vo2max`, `intensity_minutes`, `calories_burned`, `active_calories_burned`, `floors`, `steps`, `step_km`.
+- **Workouts** (optional `sport` filter): `training_load`, `active_minutes`, `activity_count`, `distance_km`, `run_km`, `activity_avg_hr`, `pace_s_per_km`.
+- **Journal:** `mood`, `energy`.
 
 ## Behind a reverse proxy
 

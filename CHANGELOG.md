@@ -7,7 +7,9 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 AI features that stay on your computer by default, plus weather context.
 
 ### Added
-- **Shared read-only tool layer** (`backend/app/agent/tools.py`): 16 tools over demo or live data, used by everything below. Arithmetic tools (`summarize_metric`, `compare_periods`, `tag_effect`) do the maths so models don't.
+
+- **More for assistants to work with:** 6 new tools (`metric_by_period`, `top_days`, `top_activities`, `correlate`, `get_activity`, `get_race_results`), about 20 more metrics (sleep stages, SpO₂, breathing rate, VO₂ max, Body Battery low and charged, intensity minutes, calories burned, floors, pace, workout HR) and a `sport` filter on the metric tools. Ask Signal evals grew to 39 questions: 97.4% correct, 100% grounded on qwen3:8b.
+- **Shared read-only tool layer** (`backend/app/agent/tools.py`): 22 tools over demo or live data, used by everything below. Arithmetic tools (`summarize_metric`, `compare_periods`, `tag_effect`) do the maths so models don't.
 - **MCP server:**
   - `/mcp/` serves your data behind a rotatable agent token.
   - `/mcp-demo/` serves the demo athlete openly.

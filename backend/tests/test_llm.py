@@ -282,7 +282,7 @@ def test_calendar_gives_monday_to_sunday_weeks():
     text = agent.calendar(date(2026, 11, 17))  # a Tuesday
     assert "- last week: 2026-11-09 to 2026-11-15" in text
     assert "- the week before last week: 2026-11-02 to 2026-11-08" in text
-    assert "- last month: 2026-10-01 to 2026-10-31" in text
+    assert "- last month (October): 2026-10-01 to 2026-10-31" in text
 
 
 def test_thinking_models_run_with_thinking_off(monkeypatch):

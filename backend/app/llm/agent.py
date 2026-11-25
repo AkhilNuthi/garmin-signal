@@ -37,8 +37,8 @@ def calendar(today: date) -> str:
         *((f"last {n} days", today - timedelta(days=n - 1), today) for n in (3, 4, 5, 7, 10, 14, 28, 30, 60, 90)),
         ("last 2 weeks", today - timedelta(days=13), today),
         ("last 4 weeks", today - timedelta(days=27), today),
-        ("this month", first, today),
-        ("last month", last_month_end.replace(day=1), last_month_end),
+        (f"this month ({first:%B})", first, today),
+        (f"last month ({last_month_end:%B})", last_month_end.replace(day=1), last_month_end),
     ]
     lines = [f"- {name}: {a.isoformat()} to {b.isoformat()}" for name, a, b in rows]
     lines += [f"- {'last ' if i else 'today, '}{d:%A}: {d.isoformat()}" for i, d in ((i, today - timedelta(days=i)) for i in range(7))]

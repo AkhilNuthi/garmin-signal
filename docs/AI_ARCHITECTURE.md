@@ -26,7 +26,7 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 - **Ask Signal** hands the same tools to the model.
 - **The weekly report tool** exposes stored reports to MCP and Ask.
 
-`run_tool` validates arguments, runs the tool and passes the result through `compact()`. That step drops raw Garmin payloads and anything that looks like a coordinate, and trims long lists so a small local model's context isn't flooded. Arithmetic tools (`summarize_metric`, `compare_periods`, `tag_effect`) exist because models are unreliable at sums and averages and tools are not.
+`run_tool` validates arguments, runs the tool and passes the result through `compact()`. That step drops raw Garmin payloads and anything that looks like a coordinate, and trims long lists so a small local model's context isn't flooded. Arithmetic tools (`summarize_metric`, `compare_periods`, `metric_by_period`, `top_days`, `correlate`, `tag_effect`) exist because models are unreliable at sums and averages and tools are not.
 
 ## Providers
 
