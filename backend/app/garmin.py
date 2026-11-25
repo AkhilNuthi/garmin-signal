@@ -79,30 +79,43 @@ class GarminClient:
         except requests.RequestException as exc:
             raise GarminApiError(_safe_response_error(exc, "Token exchange failed"), _status_code(exc)) from exc
 
-    def get(self, path: str, params: dict[str, Any] | None = None, retry_auth: bool = True) -> Any:
+    def _send(self, path: str, params: dict[str, Any] | None, accept: str, retry_auth: bool = True) -> requests.Response:
+        """GET with one token refresh on 401 and backoff on retryable statuses; never raises on HTTP status."""
         token = self.access_token()
         attempt = 0
         while True:
             try:
                 response = requests.get(
                     f"{self.base_url}{path}",
-                    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                    headers={"Authorization": f"Bearer {token}", "Accept": accept},
                     params=params,
                     timeout=35,
                 )
-                if response.status_code == 401 and retry_auth:
-                    self.access_token(force_refresh=True)
-                    return self.get(path, params=params, retry_auth=False)
-                if response.status_code in RETRYABLE_STATUS and attempt < MAX_RETRIES:
-                    attempt += 1
-                    self._sleep(_retry_delay(response, attempt))
-                    continue
-                response.raise_for_status()
-                if not response.content:
-                    return None
-                return response.json()
             except requests.RequestException as exc:
                 raise GarminApiError(_safe_response_error(exc, "Garmin data request failed"), _status_code(exc)) from exc
+            if response.status_code == 401 and retry_auth:
+                self.access_token(force_refresh=True)
+                return self._send(path, params, accept, retry_auth=False)
+            if response.status_code in RETRYABLE_STATUS and attempt < MAX_RETRIES:
+                attempt += 1
+                self._sleep(_retry_delay(response, attempt))
+                continue
+            return response
+
+    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        response = self._send(path, params, "application/json")
+        try:
+            response.raise_for_status()
+            if not response.content:
+                return None
+            return response.json()
+        except requests.RequestException as exc:
+            raise GarminApiError(_safe_response_error(exc, "Garmin data request failed"), _status_code(exc)) from exc
+
+    def get_raw(self, path: str, params: dict[str, Any] | None = None, accept: str = "*/*") -> tuple[int, str, bytes]:
+        """Status, content type and body without raising on HTTP errors (for probing endpoints)."""
+        response = self._send(path, params, accept)
+        return response.status_code, response.headers.get("Content-Type", ""), response.content or b""
 
     # --- endpoints ----------------------------------------------------------------------------
 
