@@ -11,6 +11,7 @@ from . import (
     routes_ask,
     routes_auth,
     routes_backup,
+    routes_explorer,
     routes_export,
     routes_home,
     routes_journal,
@@ -30,6 +31,6 @@ from . import (
 ROUTERS: tuple[APIRouter, ...] = tuple(
     module.router for module in (
         routes_system, routes_auth, routes_sync, routes_today, routes_journal, routes_training, routes_activities, routes_recovery, routes_journey, routes_home, routes_export, routes_predictions, routes_ml,
-        routes_backup, routes_updates, routes_agent, routes_weather, routes_ask, routes_reports,
+        routes_backup, routes_updates, routes_agent, routes_weather, routes_ask, routes_reports, routes_explorer,
     )
 )

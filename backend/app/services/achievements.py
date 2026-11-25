@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
@@ -53,6 +53,7 @@ class Context:
     daily: list[dict[str, Any]]
     entries: list[dict[str, Any]]
     today: date
+    explorer: list[dict[str, Any]] = field(default_factory=list)  # activity_explorer rows, oldest first
 
 
 def _first(rows: list[dict[str, Any]], predicate: Callable[[dict[str, Any]], bool], key: str = "start_date") -> str | None:
@@ -148,6 +149,16 @@ def _pr_hunter(ctx: Context) -> tuple[str | None, float]:
     return (prs[4] if len(prs) >= 5 else None), min(1.0, len(prs) / 5)
 
 
+
+def _explorer(key: str, target: int) -> Callable[[Context], tuple[str | None, float]]:
+    """First activity whose explorer stat ``key`` reached ``target`` (exact date from the replay)."""
+    def evaluate(ctx: Context) -> tuple[str | None, float]:
+        rows = sorted(ctx.explorer, key=lambda r: r["start_date"])
+        hit = next((r["start_date"] for r in rows if r[key] >= target), None)
+        return hit, max((r[key] for r in rows), default=0) / target
+    return evaluate
+
+
 BADGES: tuple[Badge, ...] = (
     Badge("first_10k", "Double digits", "Run 10 km in a single activity", "medal", "running", _first_10k),
     Badge("century_month", "Century month", "Run 100 km in one calendar month", "calendar-check", "running", _century_month),
@@ -161,12 +172,18 @@ BADGES: tuple[Badge, ...] = (
     Badge("big_step_day", "Step marathon", "Walk 30,000 steps in one day", "footprints", "steps", _big_step_day),
     Badge("everest", "Summit", "Climb Everest's height in floors", "mountain", "steps", _everest),
     Badge("journal_week", "Dear diary", "Write seven journal entries", "notebook-pen", "journal", _journal_week),
+    Badge("pathfinder", "Pathfinder", "Visit 100 map tiles", "compass", "explorer", _explorer("total_after", 100)),
+    Badge("cartographer", "Cartographer", "Visit 500 map tiles", "map", "explorer", _explorer("total_after", 500)),
+    Badge("square_one", "Square one", "Fill a 5×5 square of tiles", "square", "explorer", _explorer("max_square_after", 5)),
+    Badge("ten_by_ten", "Ten by ten", "Fill a 10×10 square of tiles", "grid-3x3", "explorer", _explorer("max_square_after", 10)),
+    Badge("new_ground", "New ground", "Unlock 10 new tiles in one activity", "sparkles", "explorer", _explorer("new_tiles", 10)),
+    Badge("home_turf", "Home turf", "Grow your cluster to 50 tiles", "house", "explorer", _explorer("cluster_after", 50)),
 )
 
 
 def achievements_view(activities: list[dict[str, Any]], step_days: list[dict[str, Any]], daily: list[dict[str, Any]],
-                      entries: list[dict[str, Any]], *, today: date) -> dict[str, Any]:
-    ctx = Context(activities, step_days, daily, entries, today)
+                      entries: list[dict[str, Any]], *, today: date, explorer: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    ctx = Context(activities, step_days, daily, entries, today, explorer or [])
     badges = []
     for badge in BADGES:
         earned_on, progress = badge.evaluate(ctx)

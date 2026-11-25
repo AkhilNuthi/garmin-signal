@@ -78,6 +78,16 @@ METHODS: dict[str, dict[str, Any]] = {
         "refs": ["Ely et al. 2007, Med Sci Sports Exerc 39:487", "Open-Meteo historical weather API (CC BY 4.0)",
                  "Temperature + dew point pace chart (coaching practice)"],
     },
+    "explorer": {
+        "version": "1.0", "grade": "B", "doc": "explorer.md",
+        "summary": "Your GPS tracks (cleaned of spikes, simplified to 5 m) are traced through Web Mercator zoom-14 "
+                   "map tiles with an exact grid traversal, so fast or diagonal stretches skip no tile. Max square is "
+                   "the largest fully visited N×N block; the cluster is the largest connected group of tiles whose four "
+                   "neighbours are all visited. The milestone ETA extrapolates your last 8 weeks' pace.",
+        "refs": ["OpenStreetMap slippy-map tilenames (Web Mercator, EPSG:3857)",
+                 "Amanatides & Woo 1987, Eurographics '87:3 (grid traversal)",
+                 "Douglas & Peucker 1973, Cartographica 10:112"],
+    },
     "heat_sensitivity": {
         "version": "1.0", "grade": "H", "doc": "weather.md",
         "summary": "Your efficiency factor (metres per minute per heartbeat) on outdoor runs is regressed on dew point, "

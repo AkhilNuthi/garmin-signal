@@ -163,7 +163,11 @@ def load_series(activities: list[dict[str, Any]], start: date, end: date, model:
     }
 
 
-def activity_summary(a: dict[str, Any], model: LoadModel, notes: dict[str, Any] | None = None) -> dict[str, Any]:
+NO_ROUTE = {"has_track": False, "new_tiles": None, "route_preview": None}
+
+
+def activity_summary(a: dict[str, Any], model: LoadModel, notes: dict[str, Any] | None = None,
+                     route: dict[str, Any] | None = None) -> dict[str, Any]:
     load, source = activity_load(a, model)
     return {
         "activity_id": a["activity_id"], "date": a["start_date"], "start_time": a.get("start_time_local"),
@@ -175,6 +179,7 @@ def activity_summary(a: dict[str, Any], model: LoadModel, notes: dict[str, Any] 
         "zones_s": zones_of(a), "elevation_gain_m": a.get("elevation_gain_m"), "cadence_spm": a.get("cadence_spm"),
         "steps": a.get("steps"), "location_name": a.get("location_name"), "is_pr": bool(a.get("is_pr")),
         "note": (notes or {}).get(a["activity_id"]),
+        **(route or NO_ROUTE),
     }
 
 

@@ -20,5 +20,8 @@ def ml_config() -> dict[str, bool]:
 
 @router.get("/journey")
 def live_journey() -> dict[str, Any]:
-    """The live expedition view (same body as ``/api/journey?mode=live``) for the steps ETA model."""
-    return journey(get_source("live", clock.today()))
+    """The live expedition view (as ``/api/journey?mode=live``) for the steps ETA model, minus home coordinates."""
+    body = journey(get_source("live", clock.today()))
+    if isinstance(body.get("home"), dict):
+        body["home"] = {k: v for k, v in body["home"].items() if k not in ("lat", "lon")}
+    return body

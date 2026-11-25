@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import random
 import statistics
+import zlib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -190,3 +191,62 @@ def dataset(today: date) -> DemoDataset:
         weather=_weather(today, activities),
         preferences={"garmin_10k_minutes": 53.0, "journey_start_date": (today - timedelta(days=JOURNEY_DAYS - 1)).isoformat()},
     )
+
+
+# --- GPS tracks (Explorer) ----------------------------------------------------------------------
+
+DEMO_HOME = (47.40, 8.50)  # a fictional athlete's base; routes are synthetic shapes, not real paths
+M_PER_DEG = 111_320.0
+
+
+def _offset(origin: tuple[float, float], east_m: float, north_m: float) -> tuple[float, float]:
+    lat, lon = origin
+    return lat + north_m / M_PER_DEG, lon + east_m / (M_PER_DEG * math.cos(math.radians(lat)))
+
+
+def _loop(rng: random.Random, centre: tuple[float, float], radius_m: float, step_m: float = 15.0) -> list[tuple[float, float]]:
+    """A wobbly closed loop (ellipse with noise) starting at a random angle."""
+    stretch, turn = rng.uniform(0.6, 1.4), rng.uniform(0, math.pi)
+    n = max(24, int(2 * math.pi * radius_m / step_m))
+    start = rng.uniform(0, 2 * math.pi)
+    points = []
+    for i in range(n + 1):
+        a = start + 2 * math.pi * i / n
+        x, y = radius_m * stretch * math.cos(a), radius_m / stretch * math.sin(a)
+        x, y = x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn)
+        wobble = 1 + 0.08 * math.sin(5 * a + start)
+        points.append(_offset(centre, x * wobble + rng.gauss(0, 3), y * wobble + rng.gauss(0, 3)))
+    return points
+
+
+def _demo_route(activity: dict[str, Any], today: date) -> list[tuple[float, float]] | None:
+    rng = random.Random(zlib.crc32(activity["activity_id"].encode()))  # per activity: other demo data is unaffected
+    sport, distance = activity["sport"], activity.get("distance_meters") or 0
+    age = (today - date.fromisoformat(activity["start_date"])).days
+    reach = 1 - min(age, ACTIVITY_WEEKS * 7) / (ACTIVITY_WEEKS * 7)  # newer runs roam further
+    heading = rng.uniform(0, 2 * math.pi)
+    if sport == "Run":
+        away = rng.uniform(0.3, 1.0) * (600 + 4500 * reach)
+        centre = _offset(DEMO_HOME, away * math.cos(heading), away * math.sin(heading))
+        return _loop(rng, centre, max(distance, 3000) / (2 * math.pi))
+    if sport == "Walk":
+        away = rng.uniform(0, 700)
+        return _loop(rng, _offset(DEMO_HOME, away * math.cos(heading), away * math.sin(heading)), max(distance, 1500) / (2 * math.pi))
+    if sport == "Football":
+        pitch = _offset(DEMO_HOME, 1200, 300)
+        return [_offset(pitch, rng.uniform(-50, 50), rng.uniform(-32, 32)) for _ in range(400)]
+    return None  # badminton is indoors
+
+
+@lru_cache(maxsize=2)
+def tracks(today: date) -> tuple[dict[str, Any], ...]:
+    """Stored-track rows (encoded polylines) for the demo athlete's outdoor activities."""
+    from .services import tracks as trk
+
+    out = []
+    for a in dataset(today).activities:
+        if (route := _demo_route(a, today)) is None:
+            continue
+        out.append({"activity_id": a["activity_id"], "start_date": a["start_date"], "start_time_local": a["start_time_local"],
+                    "sport": a["sport"], "segments": [trk.encode(s) for s in trk.simplify_track([route])]})
+    return tuple(out)

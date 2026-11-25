@@ -28,6 +28,7 @@ Every number Signal derives, as opposed to the ones it passes through from Garmi
 | Week-over-week observations | [observations.md](observations.md) | B | 2.0 |
 | Intensity minutes | [intensity-minutes.md](intensity-minutes.md) | A | 1.0 |
 | Expedition distances, home milestones and facts | [expedition.md](expedition.md) | B | 2.2 |
+| Explorer tiles, max square and cluster | [explorer.md](explorer.md) | B | 1.0 |
 
 ## Passed through from Garmin, not recomputed
 

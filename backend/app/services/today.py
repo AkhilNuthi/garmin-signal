@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
+from . import explorer
 from .achievements import DEFAULT_STEP_GOAL, achievements_view, goal_met
 from .common import days_between, index_by, iso, week_start
 from .journey import journey_view
@@ -16,7 +17,9 @@ DEFAULT_INTENSITY_GOAL = 150
 
 
 def today_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]], step_days: list[dict[str, Any]],
-               entries: list[dict[str, Any]], notes: dict[str, Any], preferences: dict[str, Any], *, today: date) -> dict[str, Any]:
+               entries: list[dict[str, Any]], notes: dict[str, Any], preferences: dict[str, Any], *, today: date,
+               explorer_rows: list[dict[str, Any]] | None = None, tracks: list[dict[str, Any]] | None = None,
+               zones: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     ordered_daily = sorted(daily, key=lambda r: r["metric_date"])
     wellness_row = latest_row(ordered_daily, today, "hrv_ms", "sleep_score", "resting_hr", "bb_high")
     sleep_row = latest_row(ordered_daily, today, "sleep_seconds")
@@ -47,7 +50,9 @@ def today_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]], st
 
     model = load_model(activities, ordered_daily)
     latest_activity = max(activities, key=lambda a: (a["start_date"], a.get("start_time_local") or ""), default=None)
-    achievements = achievements_view(activities, step_days, ordered_daily, entries, today=today)
+    achievements = achievements_view(activities, step_days, ordered_daily, entries, today=today, explorer=explorer_rows)
+    latest_route = explorer.route_cards(tracks or [], explorer_rows or [], zones or [],
+                                        {str(latest_activity["activity_id"])}) if latest_activity else {}
     earned = sorted((b for b in achievements["badges"] if b["earned"]), key=lambda b: b["earned_on"], reverse=True)
     journey = journey_view(step_days, ordered_daily, preferences, today=today)
 
@@ -77,7 +82,9 @@ def today_view(activities: list[dict[str, Any]], daily: list[dict[str, Any]], st
                            "methodology": method("intensity_minutes")},
         "streaks": achievements["streaks"],
         "week": week,
-        "latest_activity": activity_summary(latest_activity, model, notes) if latest_activity else None,
+        "latest_activity": activity_summary(latest_activity, model, notes, latest_route.get(str(latest_activity["activity_id"])))
+        if latest_activity else None,
+        "explorer_latest": explorer.latest_new_ground(explorer_rows or [], activities, today=today),
         "observations": observed_patterns(activities, ordered_daily, today),
         "observations_methodology": method("observations"),
         "journey": {

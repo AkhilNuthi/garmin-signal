@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import {
-  Award, Building2, CalendarCheck, Flag, Flame, Footprints, Globe, House, Lock, Map, Medal, MoonStar, Mountain, NotebookPen,
-  Repeat, Rocket, Shapes, Sunrise, Trophy,
+  Award, Building2, CalendarCheck, Compass, Flag, Flame, Footprints, Globe, Grid3x3, House, Lock, Map, Medal, MoonStar, Mountain, NotebookPen,
+  Repeat, Rocket, Shapes, Sparkles, Square, Sunrise, Trophy,
 } from 'lucide-react'
 import { useAchievements, useHome, useJourney, usePredictions } from '../../api/hooks.js'
 import { addDays, latestByTarget } from '../../lib/predictions.js'
@@ -18,7 +18,7 @@ import styles from './expedition.module.css'
 export const BADGE_ICONS = {
   footprints: Footprints, building: Building2, map: Map, flag: Flag, globe: Globe, medal: Medal, 'calendar-check': CalendarCheck,
   trophy: Trophy, shapes: Shapes, repeat: Repeat, sunrise: Sunrise, 'moon-star': MoonStar, flame: Flame, mountain: Mountain,
-  'notebook-pen': NotebookPen,
+  'notebook-pen': NotebookPen, compass: Compass, square: Square, 'grid-3x3': Grid3x3, sparkles: Sparkles, house: House,
 }
 
 export default function ExpeditionPage() {

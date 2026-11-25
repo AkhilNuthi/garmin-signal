@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 
 from .. import clock, repository
 from ..database import connection
+from ..services import explorer
 from ..services.recovery import BASELINE_DAYS
 from ..services.training import activity_summary, load_model
 from .deps import LiveOnly, Source
@@ -34,10 +35,13 @@ def activities(
     selected.sort(key=lambda a: (a["start_date"], a.get("start_time_local") or ""), reverse=True)
     since = (clock.today() - timedelta(days=BASELINE_DAYS)).isoformat()
     model, notes = load_model(everything, source.daily(since)), source.notes()
+    page = selected[offset: offset + limit]
+    routes = explorer.route_cards(source.tracks(), source.explorer()["activities"], source.privacy_zones(),
+                                  {str(a["activity_id"]) for a in page})
     return {
         "total": len(selected),
         "sports": sorted({a["sport"] for a in everything}),
-        "items": [activity_summary(a, model, notes) for a in selected[offset: offset + limit]],
+        "items": [activity_summary(a, model, notes, routes.get(str(a["activity_id"]))) for a in page],
     }
 
 

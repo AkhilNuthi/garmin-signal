@@ -205,7 +205,7 @@ def _sync_tracks(client: GarminClient, today: date, *, limit: int = TRACKS_PER_S
                  sleep: Callable[[float], None] = time.sleep) -> StreamReport | None:
     """Fetch up to ``limit`` missing GPS tracks, newest first. Never fails the sync; a 429 stops it until next time."""
     from .. import settings_store
-    from . import tracks
+    from . import explorer, tracks
 
     if not settings_store.tracks_enabled():
         return None
@@ -226,7 +226,7 @@ def _sync_tracks(client: GarminClient, today: date, *, limit: int = TRACKS_PER_S
                 with connection() as db:
                     repository.record_sync(db, "tracks", error=str(exc))
                 logger.warning("track sync rate limited", extra={"stream": "tracks", "fetched": report.rows})
-                return report
+                break
             status = "unavailable" if exc.status_code == 404 else "error"
             with connection() as db:
                 repository.record_track_failure(db, activity_id, status, str(exc))
@@ -242,7 +242,10 @@ def _sync_tracks(client: GarminClient, today: date, *, limit: int = TRACKS_PER_S
         report.rows += 1
         progress.tick("tracks")
     with connection() as db:
-        repository.record_sync(db, "tracks", synced_through=today.isoformat(), rows=report.rows)
+        if not report.error:
+            repository.record_sync(db, "tracks", synced_through=today.isoformat(), rows=report.rows)
+        if report.rows:
+            explorer.rebuild(db)
     return report
 
 

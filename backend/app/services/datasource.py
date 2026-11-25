@@ -5,6 +5,7 @@ Routes depend on this interface instead of branching on ``mode`` everywhere.
 from __future__ import annotations
 
 from datetime import date
+from functools import lru_cache
 from typing import Any, Protocol
 
 from .. import demo, repository
@@ -23,6 +24,9 @@ class DataSource(Protocol):
     def preferences(self) -> dict[str, Any]: ...
     def home(self, outlines: bool = False) -> dict[str, Any] | None: ...
     def weather(self, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]: ...
+    def tracks(self) -> list[dict[str, Any]]: ...
+    def explorer(self) -> dict[str, Any]: ...
+    def privacy_zones(self) -> list[dict[str, Any]]: ...
 
 
 class LiveSource:
@@ -64,6 +68,18 @@ class LiveSource:
         with connection() as db:
             return repository.list_weather(db, start, end)
 
+    def tracks(self) -> list[dict[str, Any]]:
+        with connection() as db:
+            return repository.list_tracks(db)
+
+    def explorer(self) -> dict[str, Any]:
+        with connection() as db:
+            return repository.get_explorer(db)
+
+    def privacy_zones(self) -> list[dict[str, Any]]:
+        with connection() as db:
+            return repository.list_privacy_zones(db)
+
 
 def _between(rows: list[dict[str, Any]], key: str, start: str | None, end: str | None) -> list[dict[str, Any]]:
     return [r for r in rows if (start is None or r[key] >= start) and (end is None or r[key] <= end)]
@@ -74,6 +90,7 @@ class DemoSource:
 
     def __init__(self, today: date):
         self._data = demo.dataset(today)
+        self._today = today
 
     def activities(self, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
         return sorted(_between(self._data.activities, "start_date", start, end), key=lambda a: a["start_date"], reverse=True)
@@ -101,6 +118,22 @@ class DemoSource:
 
     def weather(self, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
         return _between(self._data.weather, "obs_date", start, end)
+
+    def tracks(self) -> list[dict[str, Any]]:
+        return list(demo.tracks(self._today))
+
+    def explorer(self) -> dict[str, Any]:
+        return _demo_explorer(self._today)
+
+    def privacy_zones(self) -> list[dict[str, Any]]:
+        return []
+
+
+@lru_cache(maxsize=2)
+def _demo_explorer(today: date) -> dict[str, Any]:
+    from . import explorer
+
+    return explorer.build(list(demo.tracks(today)))
 
 
 def get_source(mode: str, today: date) -> DataSource:

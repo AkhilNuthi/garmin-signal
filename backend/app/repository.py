@@ -312,6 +312,55 @@ def list_tracks(db: sqlite3.Connection) -> list[dict[str, Any]]:
              "segments": json_load(r["segments_json"], [])} for r in db.execute(sql)]
 
 
+def replace_explorer(db: sqlite3.Connection, state: dict[str, Any]) -> None:
+    z = state["zoom"]
+    db.execute("DELETE FROM explorer_tiles")
+    db.execute("DELETE FROM activity_explorer")
+    db.executemany(
+        "INSERT INTO explorer_tiles(z,x,y,first_activity_id,first_date,last_date,visit_count) VALUES(?,?,?,?,?,?,?)",
+        [(z, x, y, t["first_activity_id"], t["first_date"], t["last_date"], t["visit_count"]) for (x, y), t in state["tiles"].items()],
+    )
+    db.executemany(
+        """INSERT INTO activity_explorer(activity_id,start_date,tiles_visited,new_tiles,total_after,max_square_after,cluster_after)
+        VALUES(:activity_id,:start_date,:tiles_visited,:new_tiles,:total_after,:max_square_after,:cluster_after)""",
+        state["activities"],
+    )
+
+
+def get_explorer(db: sqlite3.Connection) -> dict[str, Any]:
+    """The stored explorer state, shaped like ``explorer.build`` output."""
+    tiles = {(r["x"], r["y"]): {k: r[k] for k in ("first_activity_id", "first_date", "last_date", "visit_count")}
+             for r in db.execute("SELECT * FROM explorer_tiles")}
+    zoom = db.execute("SELECT MAX(z) FROM explorer_tiles").fetchone()[0] or 14
+    activities = [dict(r) for r in db.execute("SELECT * FROM activity_explorer ORDER BY start_date, rowid")]
+    return {"zoom": zoom, "tiles": tiles, "activities": activities}
+
+
+def explorer_daily(db: sqlite3.Connection, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
+    """Per-day explorer counts for the ML export: no tile ids, no geometry. Only days with a GPS activity."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in db.execute("SELECT * FROM activity_explorer ORDER BY start_date, rowid"):
+        day = out.setdefault(r["start_date"], {"date": r["start_date"], "new_tiles": 0, "gps_activities": 0})
+        day["new_tiles"] += r["new_tiles"]
+        day["gps_activities"] += 1
+        day["explored_tiles_total"] = r["total_after"]
+        day["max_square"] = r["max_square_after"]
+    return [d for d in out.values() if (start is None or d["date"] >= start) and (end is None or d["date"] <= end)]
+
+
+def list_privacy_zones(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [dict(r) for r in db.execute("SELECT zone_id, lat, lon, radius_m, label FROM privacy_zones ORDER BY zone_id")]
+
+
+def add_privacy_zone(db: sqlite3.Connection, lat: float, lon: float, radius_m: int, label: str | None) -> int:
+    cursor = db.execute("INSERT INTO privacy_zones(lat,lon,radius_m,label) VALUES(?,?,?,?)", (lat, lon, radius_m, label))
+    return int(cursor.lastrowid or 0)
+
+
+def delete_privacy_zone(db: sqlite3.Connection, zone_id: int) -> bool:
+    return db.execute("DELETE FROM privacy_zones WHERE zone_id=?", (zone_id,)).rowcount > 0
+
+
 # --- weekly reports ---------------------------------------------------------------------------
 
 def upsert_weekly_report(db: sqlite3.Connection, week_start: str, facts: dict[str, Any], body_md: str, generator: str, grounded: bool) -> None:
@@ -387,6 +436,9 @@ def reprocess_all(db: sqlite3.Connection) -> dict[str, int]:
         _write_daily(db, day, raw)
         days += 1
     set_preference(db, "normalizer_version", norm.NORMALIZER_VERSION)
+    from .services import explorer  # local: explorer imports this module
+
+    explorer.rebuild(db)  # dates and sports may have been re-derived
     return {"activities": activities, "daily": days}
 
 

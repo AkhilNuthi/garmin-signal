@@ -14,6 +14,7 @@ This inventory covers the Garmin Connect Personal API calls made by the backend 
 | `GET /wellness-service/wellness/bodyBattery/reports/daily?startDate&endDate` | Daily Body Battery charged/drained report. |
 | `GET /metrics-service/metrics/maxmet/daily/{startDate}/{endDate}` | Daily VO₂ max estimates (optional; failures never fail a sync). |
 | `GET /usersummary-service/stats/steps/daily/{startDate}/{endDate}` | Lightweight daily step totals used to backfill the lifetime step journey. |
+| `GET /activity-service/activity/{activityId}/details?maxChartSize=1&maxPolylineSize=10000` | Per-activity details; only `geoPolylineDTO.polyline` (the GPS track) is used. Up to 20 per sync, 1 s apart. |
 
 Base URL: `https://personal.connectapi.garmin.com` (configurable with `GARMIN_API_BASE`).
 
@@ -37,7 +38,7 @@ Every write endpoint returns **403** in demo mode.
 | --- | --- |
 | `GET /api/health` | Reports that the backend is responding, with its version. |
 | `GET /api/settings` | Key status, preferences, schema/normalizer versions, data range, per-stream sync state and `forecasts` (`enabled`, `last_prediction_at`). |
-| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`, `forecasts_enabled`, `weather_enabled`, `llm_provider` (`ollama`, `anthropic` or `off`), `ollama_model`, `anthropic_model`; `null` clears a value. |
+| `PUT /api/preferences` | Partial update of `garmin_10k_minutes`, `journey_start_date`, `stride_length_cm`, `sync_daily_at`, `timezone`, `check_updates`, `forecasts_enabled`, `weather_enabled`, `tracks_enabled`, `llm_provider` (`ollama`, `anthropic` or `off`), `ollama_model`, `anthropic_model`; `null` clears a value. |
 | `GET /api/logs?limit&level` | Recent redacted backend diagnostics, optionally filtered by severity. |
 | `GET /api/updates` | `{current, latest, available, url, checked_at, error}`. Asks GitLab (`nuthi.bng43/garmin_dashboard` releases, falling back to `vX.Y.Z` tags) with a plain GET and `User-Agent: garmin-signal/<version>`; cached 12 h (15 min after a failure), 5 s timeout. Network problems give `available: false` and a short `error`, never a 500. Off when the `check_updates` preference is `false` or `SIGNAL_UPDATE_CHECK=off` (the environment wins); then no request is made. |
 | `GET /api/backup` | Downloads a consistent snapshot of the database as `garmin-signal-backup-YYYY-MM-DD.sqlite3`. The `secrets` table (Garmin key) is emptied in the copy. |
@@ -147,6 +148,23 @@ All AI features run on one set of **read-only tools** (`backend/app/agent/tools.
 - **Weather** (opt-in via the `weather_enabled` preference) syncs hourly Open-Meteo weather for the **home city**, rounded to 2 decimals, as the `weather` stream. A failure never fails a sync.
 - **`SIGNAL_DEMO_ONLY=1`** turns the app into a public showcase. Every request is served from the demo athlete; writes other than `/api/ask` return **403**, as do backups, logs, `/api/v1`, `/api/agent` and `/mcp`; and Claude is never used.
 
+## Explorer
+
+GPS tracks, tiles and maps stay in the local database and are served only on these session-guarded routes (never with the ML token). Demo mode serves synthetic routes.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/explorer?mode=` | Totals (tiles, max square, cluster, new in 7/30 days), next milestone with ETA, next-square gap, 12 weeks of new tiles, recent new-ground activities, `methodology`. |
+| `GET` | `/api/explorer/tiles?mode=` | Every visited zoom-14 tile (`x`, `y`, `first_date`, `visits`, `cluster`, `new`), the max square and the next-square gap tiles. |
+| `GET` | `/api/explorer/heatmap?mode=&sport=&since=` | All tracks as `[lon, lat]` lines (re-simplified to 10 m), privacy zones removed. |
+| `GET` | `/api/activities/{id}/track?mode=` | One track as `[lon, lat]` lines with its tile counts; **404** without a track. |
+| `GET` | `/api/explorer/privacy-zones?mode=` | Privacy zones (`zone_id`, `lat`, `lon`, `radius_m`, `label`). |
+| `POST` | `/api/explorer/privacy-zones` | Adds a zone (`radius_m` 100–5000). Live only. |
+| `DELETE` | `/api/explorer/privacy-zones/{zone_id}` | Removes a zone. Live only. |
+
+- Activity summaries (`/api/activities`, Today's latest activity) carry `has_track`, `new_tiles` and a `route_preview` (25 m, at most 150 points, privacy-trimmed). Today also has `explorer_latest`, the newest activity in the last 7 days that unlocked tiles. AI tools never receive coordinates.
+- **Tracks** (on by default; `tracks_enabled` preference) sync as the `tracks` stream: 404 marks a track unavailable, other errors retry up to 3 times, and a 429 stops the stream until the next sync. A failure never fails a sync.
+
 ## ML service hooks (v1)
 
 Routes marked *token* need `Authorization: Bearer <token>` and return 401 without it. The token is `ML_INGEST_TOKEN` when set; otherwise the app generates one on first start, keeps it in the database and writes it to `ml_ingest_token` next to the database (mode 0640) for the worker.
@@ -154,8 +172,8 @@ Routes marked *token* need `Authorization: Bearer <token>` and return 401 withou
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/v1/ml/config` | *Token.* `{"enabled": bool}`: whether Forecasts is on in Settings. The worker polls it and idles while it is off. |
-| `GET` | `/api/v1/journey` | *Token.* The live expedition view (same body as `/api/journey?mode=live`), so the worker can read it while the app password is on. |
-| `GET` | `/api/v1/export/{daily,activities,steps}?since=&until=` | *Token.* Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. |
+| `GET` | `/api/v1/journey` | *Token.* The live expedition view (as `/api/journey?mode=live`, minus the home `lat`/`lon`), so the worker can read it while the app password is on. |
+| `GET` | `/api/v1/export/{daily,activities,steps,explorer}?since=&until=` | *Token.* Live rows in date order: `export_version`, `dataset`, `date_key`, `count` and `rows`. Uses the same column whitelists as the rest of the API, so no raw Garmin payloads and no GPS. `explorer` has one row per day with a GPS activity: `date`, `new_tiles`, `explored_tiles_total`, `max_square`, `gps_activities` (never tile ids or coordinates). |
 | `POST` | `/api/v1/predictions` | *Token.* Stores a batch of forecasts. |
 | `GET` | `/api/v1/predictions?target=&since=` | Stored predictions. |
 
