@@ -28,7 +28,7 @@ from ..services.training import training_view
 MAX_WINDOW_DAYS = 366
 
 Metric = Literal[
-    "hrv_ms", "hrv_weekly_avg", "resting_hr", "sleep_score", "sleep_hours", "deep_sleep_hours", "rem_sleep_hours",
+    "hrv_ms", "hrv_weekly_avg", "resting_hr", "sleep_score", "sleep_hours", "bedtime", "wake_time", "deep_sleep_hours", "rem_sleep_hours",
     "light_sleep_hours", "awake_hours", "sleep_need_hours", "body_battery", "body_battery_low", "body_battery_charged",
     "body_battery_drained", "stress", "spo2", "respiration", "vo2max", "intensity_minutes", "calories_burned", "active_calories_burned",
     "floors", "steps", "step_km",
@@ -37,7 +37,7 @@ Metric = Literal[
 ]
 METRIC_HELP = (
     "Wellness (one value per day): hrv_ms (nightly HRV, ms), hrv_weekly_avg (ms), resting_hr (bpm), sleep_score (0-100), "
-    "sleep_hours, deep_sleep_hours, rem_sleep_hours, light_sleep_hours, awake_hours, sleep_need_hours, body_battery "
+    "sleep_hours, bedtime and wake_time (clock times; read the *_clock fields, e.g. mean_clock), deep_sleep_hours, rem_sleep_hours, light_sleep_hours, awake_hours, sleep_need_hours, body_battery "
     "(daily high, 0-100), body_battery_low, body_battery_charged, body_battery_drained, stress (daily average, 0-100), "
     "spo2 (%), respiration (breaths/min), vo2max (ml/kg/min), intensity_minutes (moderate + 2 x vigorous, Garmin's rule), "
     "calories_burned and active_calories_burned (energy burned per the watch, not food eaten), floors (climbed), steps (daily total), step_km (daily walking distance). "
@@ -55,6 +55,27 @@ _SUMMED = ("training_load", "active_minutes", "activity_count", "run_km", "dista
 _ACTIVITY_METRICS = (*_SUMMED, "activity_avg_hr", "pace_s_per_km")
 _ADDITIVE = (*_SUMMED, "steps", "step_km", "intensity_minutes", "calories_burned", "active_calories_burned", "floors",
              *_DAILY_HOURS)  # metrics where a total over days means something
+_CLOCK = {"bedtime": "sleep_start_local", "wake_time": "sleep_end_local"}
+
+
+def _minutes(clock_text: str, metric: str) -> int:
+    h, m = (int(x) for x in clock_text.split(":"))
+    minutes = h * 60 + m
+    return minutes + 1440 if metric == "bedtime" and minutes < 12 * 60 else minutes  # after-midnight bedtimes sort late
+
+
+def _clock_ms(seconds: float) -> str:
+    """Seconds as m:ss, the way paces are written (400 -> "6:40")."""
+    s = round(seconds)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _clock(minutes: float) -> str:
+    m = round(minutes) % 1440
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+METRIC_REF = "Metric name; what each one means and its unit is listed in the summarize_metric tool description"
 SPORT_HELP = "Optional sport filter for workout metrics, e.g. Run, Walk, Football"
 
 # Activity columns a tool may return (the normalised whitelist, never ``raw``).
@@ -107,7 +128,7 @@ class EntriesArgs(RangeArgs):
 
 
 class MetricRangeArgs(RangeArgs):
-    metric: Metric = Field(description=METRIC_HELP)
+    metric: Metric = Field(description=METRIC_REF)
     sport: str | None = Field(None, description=SPORT_HELP)
 
 
@@ -129,7 +150,7 @@ class TopActivitiesArgs(RangeArgs):
 
 
 class CorrelateArgs(RangeArgs):
-    x: Metric = Field(description="First metric. " + METRIC_HELP)
+    x: Metric = Field(description="First metric. " + METRIC_REF)
     y: Metric = Field(description="Second metric, the same list of names")
     lag_days: int = Field(0, ge=0, le=3, description="Pair x on a day with y this many days later (1 = training load today vs HRV tomorrow)")
     sport: str | None = Field(None, description=SPORT_HELP)
@@ -140,7 +161,7 @@ class ActivityArgs(Args):
 
 
 class CompareArgs(Args):
-    metric: Metric = Field(description=METRIC_HELP)
+    metric: Metric = Field(description=METRIC_REF)
     sport: str | None = Field(None, description=SPORT_HELP)
     a_start: date
     a_end: date
@@ -160,7 +181,7 @@ class WeekArgs(Args):
 
 class TagEffectArgs(Args):
     tag: str = Field(description="A journal tag, e.g. alcohol, late-meal, sick")
-    metric: Metric = Field(description=METRIC_HELP)
+    metric: Metric = Field(description=METRIC_REF)
     lag_days: int = Field(1, ge=0, le=3, description="Compare the metric this many days after a tagged day (1 = the next day)")
     days: int = Field(180, ge=28, le=730, description="How far back to look")
 
@@ -229,6 +250,9 @@ def series(source: DataSource, metric: str, start: date, end: date, sport: str |
     if metric in _DAILY_COLUMN:
         column = _DAILY_COLUMN[metric]
         values = {r["metric_date"]: r[column] for r in source.daily(lo, hi) if r.get(column) is not None}
+    elif metric in _CLOCK:
+        column = _CLOCK[metric]
+        values = {r["metric_date"]: _minutes(r[column], metric) for r in source.daily(lo, hi) if r.get(column)}
     elif metric in _DAILY_HOURS:
         column, per = _DAILY_HOURS[metric]
         values = {r["metric_date"]: r[column] / per for r in source.daily(lo, hi) if r.get(column)}
@@ -244,6 +268,8 @@ def series(source: DataSource, metric: str, start: date, end: date, sport: str |
         values = _activity_values(acts, metric, start, end)
     elif metric in ("mood", "energy"):
         values = {e["date"]: e[metric] for e in source.entries(lo, hi) if e.get(metric) is not None}
+    if metric in _CLOCK:
+        return [{"date": d, "value": values[d], "clock": _clock(values[d])} for d in sorted(values)]
     return [{"date": d, "value": _r(values[d], 2)} for d in sorted(values)]
 
 
@@ -259,6 +285,10 @@ def summarize(source: DataSource, metric: str, start: date, end: date, sport: st
         out.update(mean=_r(statistics.fmean(values)), median=_r(statistics.median(values)), min=_r(min(values)),
                    max=_r(max(values)), sd=_r(statistics.stdev(values)) if len(values) > 1 else None,
                    first_date=rows[0]["date"], last_date=rows[-1]["date"])
+        if metric in _CLOCK:  # minutes after midnight are for sorting only; give the model clock times
+            for key in ("mean", "median", "min", "max"):
+                out[f"{key}_clock"] = _clock(out.pop(key))
+            out["sd_minutes"] = out.pop("sd")
     return out
 
 
@@ -310,6 +340,7 @@ def _list_activities(source: DataSource, today: date, start: date, end: date, sp
     for item in items:
         if item.get("average_speed") and item.get("distance_meters"):
             item["pace_s_per_km"] = round(1000 / item["average_speed"])
+            item["pace_per_km"] = _clock_ms(item["pace_s_per_km"])
         if item.get("duration_seconds"):
             item["duration_minutes"] = round(item["duration_seconds"] / 60, 1)
     out: dict[str, Any] = {"total": len(rows), "returned": len(items), "items": items}
@@ -339,6 +370,8 @@ def _get_day(source: DataSource, today: date, day: date) -> dict[str, Any]:
             if sleep.get(stage) is not None:
                 sleep[f"{'total' if stage == 'seconds' else stage}_hours"] = round(sleep[stage] / 3600, 1)
                 sleep[f"{'total' if stage == 'seconds' else stage}_minutes"] = round(sleep[stage] / 60)
+    if sleep is not None and (row := next(iter(source.daily(key, key)), None)):
+        sleep["bedtime"], sleep["wake_time"] = row.get("sleep_start_local"), row.get("sleep_end_local")
     if (steps := wellness.get("steps")) and steps.get("value") is not None and steps.get("goal"):
         steps["over_goal_by"] = steps["value"] - steps["goal"]
         steps["goal_met"] = steps["value"] >= steps["goal"]
@@ -378,7 +411,7 @@ def _metric_by_period(source: DataSource, today: date, metric: str, start: date,
         rows = groups[key]
         first, last = date.fromisoformat(rows[0]["date"]), date.fromisoformat(rows[-1]["date"])
         out.append({"period": key, **{k: v for k, v in summarize(source, metric, first, last, sport).items()
-                                      if k in ("n", "total", "mean", "min", "max")}})
+                                      if k in ("n", "total", "mean", "min", "max", "mean_clock", "min_clock", "max_clock")}})
     return {"metric": metric, "period": period, "sport": sport, "periods": out,
             "note": "Weeks are labelled by their Monday. The first and last periods may be partial."}
 
@@ -395,6 +428,7 @@ def _activity_items(source: DataSource, start: date, end: date, sport: str | Non
     for item in items:
         if item.get("average_speed") and item.get("distance_meters"):
             item["pace_s_per_km"] = round(1000 / item["average_speed"])
+            item["pace_per_km"] = _clock_ms(item["pace_s_per_km"])
         if item.get("distance_meters"):
             item["distance_km"] = round(item["distance_meters"] / 1000, 2)
         if item.get("duration_seconds"):
@@ -461,6 +495,7 @@ def _get_race_results(source: DataSource, today: date) -> dict[str, Any]:
         item = {k: r.get(k) for k in ("event_date", "label", "distance_meters", "time_seconds")}
         if r.get("distance_meters") and r.get("time_seconds"):
             item["pace_s_per_km"] = round(r["time_seconds"] / (r["distance_meters"] / 1000))
+            item["pace_per_km"] = _clock_ms(item["pace_s_per_km"])
             h, rest = divmod(int(r["time_seconds"]), 3600)
             item["time"] = f"{h}:{rest // 60:02d}:{rest % 60:02d}" if h else f"{rest // 60}:{rest % 60:02d}"
         results.append(item)
@@ -565,11 +600,11 @@ _TOOL_LIST = [
     Tool("get_day", "Everything about one day: its workouts, sleep, HRV, readiness, steps and the journal entry.", DayArgs, _get_day),
     Tool("get_journal_entries", "Journal entries between two dates: mood and energy (1-5), tags and the note. Optionally filter by tag.",
          EntriesArgs, _get_journal_entries),
-    Tool("get_daily_series", f"One value per day for a metric between two dates. Metrics: {METRIC_HELP}.", MetricRangeArgs, _get_daily_series),
+    Tool("get_daily_series", "One value per day for a metric between two dates.", MetricRangeArgs, _get_daily_series),
     Tool("summarize_metric", "Statistics for a metric between two dates: n, total, mean, median, min, max, sd. Use this instead "
          f"of computing totals or averages yourself (e.g. total training_load last week). Metrics: {METRIC_HELP}.", MetricRangeArgs, _summarize_metric),
     Tool("compare_periods", "Compare a metric between period A and period B: both summaries plus the difference and % change "
-         f"(B vs A). Use this for 'this week vs last week' questions. Metrics: {METRIC_HELP}.", CompareArgs, _compare_periods),
+         "(B vs A). Use this for 'this week vs last week' questions.", CompareArgs, _compare_periods),
     Tool("metric_by_period", "Only when the question asks for a breakdown by week or by month (e.g. km run each week in "
          "October): the metric totalled and averaged per period. For one period's total or average use summarize_metric.", PeriodArgs, _metric_by_period),
     Tool("top_days", "The N days with the highest or lowest value of a metric between two dates (e.g. best sleep score, most "

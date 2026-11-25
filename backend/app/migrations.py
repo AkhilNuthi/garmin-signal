@@ -159,6 +159,12 @@ def _m9_explorer(db: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
 
 
+def _m10_sleep_times(db: sqlite3.Connection) -> None:
+    """Bedtime and wake time ("HH:MM" local). NORMALIZER_VERSION 3 fills them from the stored raw payloads."""
+    _add_column(db, "daily_metrics", "sleep_start_local", "TEXT")
+    _add_column(db, "daily_metrics", "sleep_end_local", "TEXT")
+
+
 Migration = tuple[int, str, Callable[[sqlite3.Connection], None]]
 
 MIGRATIONS: list[Migration] = [
@@ -171,6 +177,7 @@ MIGRATIONS: list[Migration] = [
     (7, "hourly weather at home", _m7_weather),
     (8, "weekly reports", _m8_weekly_reports),
     (9, "GPS tracks and explorer tiles", _m9_explorer),
+    (10, "bedtime and wake time", _m10_sleep_times),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

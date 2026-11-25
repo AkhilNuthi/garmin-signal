@@ -38,6 +38,28 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 | Privacy | Nothing leaves the machine | Question + tool results are sent to Anthropic; the UI says so |
 | Settings | `OLLAMA_URL`, model (default `qwen3:8b`), `num_ctx` 16k, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
 
+## Speed
+
+Every question writes one line to `backend/logs/ask_timings.jsonl`: each model call (wall time, tokens, and Ollama's own load / prompt / generate split) and each tool call (time and result size). `python scripts/ask_timings.py` (from `backend/`) summarises it; `--last N` and `--slowest N` narrow it down.
+
+What it showed on an RTX 4060 laptop (8 GB), 12 live questions:
+
+| | Before | After |
+|---|---|---|
+| p50 per question | 14.0 s | 4.8 s |
+| Share of time in the model | 99.9% | 99.7% |
+| Tools + grounding | 0.1 s total | 0.1 s total |
+| Generation speed | 16 tokens/s | 25 tokens/s |
+| Prompt size | ~8,100 tokens | ~5,800 tokens |
+
+Three fixes, in order of effect:
+
+1. **`127.0.0.1`, not `localhost`.** On Windows, `localhost` tries IPv6 first and waits 2 s before falling back. That cost 2 s on every model call, 4 to 6 s per question, and was invisible in Ollama's own timings.
+2. **Smaller tool definitions.** The metric list was repeated in 10 tool schemas. It now lives once, in `summarize_metric`, and the tools prompt went from ~7,200 to ~5,100 tokens.
+3. **Fit the model on the GPU.** At a 16k context the 8B model ran 20% on CPU. At 12k (`OLLAMA_NUM_CTX`) it's 13%. `keep_alive` is 30 minutes so the model isn't reloaded between questions.
+
+Writing the answer is now about 80% of the time, so the next gains are: streaming the answer into the page, Ollama's flash attention with a q8 KV cache (`OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, set on the Ollama server) to fit fully on the GPU, or a smaller model.
+
 ## Grounding
 
 `llm/grounding.py` extracts every number from the answer and checks it against every number in the tool results.

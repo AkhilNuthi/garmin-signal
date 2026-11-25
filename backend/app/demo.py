@@ -112,6 +112,7 @@ def _wellness(rng: random.Random, today: date, activities: list[dict[str, Any]])
         bb_high = max(35, min(100, round(score * 0.9 + rng.gauss(8, 6))))
         rows.append({
             "metric_date": day.isoformat(), "sleep_seconds": round(sleep), "sleep_score": score,
+            **_sleep_times(day, sleep + awake),
             "sleep_qualifier": "EXCELLENT" if score >= 90 else "GOOD" if score >= 80 else "FAIR" if score >= 60 else "POOR",
             "sleep_need_min": 480 + round(fatigue * 40), "deep_s": round(deep), "rem_s": round(rem), "awake_s": round(awake),
             "light_s": round(sleep - deep - rem), "hrv_ms": round(hrv), "hrv_weekly_avg": round(hrv_baseline + rng.gauss(0, 1.5)),
@@ -145,6 +146,13 @@ def _steps(rng: random.Random, today: date) -> list[dict[str, Any]]:
 def _entries(today: date) -> list[dict[str, Any]]:
     return [{"date": (today - timedelta(days=offset)).isoformat(), "mood": mood, "energy": energy, "note": note, "tags": tags,
              "updated_at": None} for offset, mood, energy, note, tags in JOURNAL_NOTES]
+
+
+def _sleep_times(day: date, in_bed_s: float) -> dict[str, str]:
+    """Deterministic bedtime and wake time that don't draw from the shared RNG (other demo values stay put)."""
+    wake = 6 * 60 + 30 + (day.toordinal() * 37) % 50 - 15 + (45 if day.weekday() >= 5 else 0)
+    bed = (wake - round(in_bed_s / 60)) % 1440
+    return {"sleep_start_local": f"{bed // 60:02d}:{bed % 60:02d}", "sleep_end_local": f"{wake // 60:02d}:{wake % 60:02d}"}
 
 
 def _weather(today: date, activities: list[dict[str, Any]]) -> list[dict[str, Any]]:
