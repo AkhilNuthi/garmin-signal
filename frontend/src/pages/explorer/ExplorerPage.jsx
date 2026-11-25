@@ -1,0 +1,244 @@
+import { Suspense, lazy, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Compass, Map as MapIcon, ShieldCheck, Trash2, X } from 'lucide-react'
+import {
+  useAddPrivacyZone, useDeletePrivacyZone, useExplorer, useExplorerTiles, useHome, usePrivacyZones, useRouteHeatmap, useTrack,
+} from '../../api/hooks.js'
+import { useMode } from '../../app/providers/ModeProvider.jsx'
+import { useToast } from '../../app/providers/ToastProvider.jsx'
+import { StackedBars } from '../../components/charts/StackedBars.jsx'
+import { sportMeta } from '../../components/sport/sportMeta.js'
+import { Button, Card, CardHeader, EmptyState, ErrorState, MethodChip, Pill, Segmented, Skeleton } from '../../components/ui/index.jsx'
+import { formatDate, formatNumber, formatRelativeDay } from '../../lib/format.js'
+import { readPref, writePref } from '../../lib/storage.js'
+import { etaLabel } from './explorerMath.js'
+import page from '../page.module.css'
+import styles from './explorer.module.css'
+
+const ExplorerMap = lazy(() => import('./ExplorerMap.jsx'))
+const STREETS_KEY = 'signal.explorer.streets'
+const RADII = [[200, '200 m'], [500, '500 m'], [1000, '1 km']]
+
+export default function ExplorerPage() {
+  const summary = useExplorer()
+  return (
+    <div className={page.page}>
+      <header className={page.header}>
+        <div>
+          <div className={page.eyebrow}>Explorer</div>
+          <h2 className={page.title}>Every square you've set foot in.</h2>
+          <p className={page.subtitle}>Your GPS routes on a grid of map tiles about 2 km across. Fill squares, grow your cluster, find new ground.</p>
+        </div>
+      </header>
+      {summary.isPending ? <Skeleton height={460} /> : summary.isError ? <ErrorState error={summary.error} onRetry={summary.refetch} /> : (
+        summary.data.totals.tiles === 0 ? <NoRoutes /> : <ExplorerBody data={summary.data} />
+      )}
+    </div>
+  )
+}
+
+function NoRoutes() {
+  const { isDemo } = useMode()
+  return (
+    <Card>
+      <EmptyState icon={Compass} title="No GPS routes yet"
+        action={!isDemo && <Link to="/settings#tracks"><Button size="small">GPS route settings</Button></Link>}>
+        Routes of your outdoor activities download with each sync, up to 20 at a time. Indoor sports have none.
+      </EmptyState>
+    </Card>
+  )
+}
+
+function ExplorerBody({ data }) {
+  const zoneState = useZoneDraft()
+  const t = data.totals
+  const next = data.next_milestone
+  return (
+    <>
+      <div className={page.grid4}>
+        <Kpi label="Tiles explored" value={formatNumber(t.tiles)} hint={data.tile_km ? `each ≈ ${data.tile_km} km across` : null} />
+        <Kpi label="Max square" value={`${t.max_square}×${t.max_square}`}
+          hint={data.square_gap ? `${data.square_gap.missing} tile${data.square_gap.missing === 1 ? '' : 's'} to a ${data.square_gap.size}×${data.square_gap.size}` : null} />
+        <Kpi label="Cluster" value={formatNumber(t.cluster)} hint="tiles boxed in on all four sides" />
+        <Kpi label="New this week" value={`+${t.new_7d}`} hint={`+${t.new_30d} in 30 days`} />
+      </div>
+      <MapCard zoneState={zoneState} />
+      <div className={page.wideLeft}>
+        <Card>
+          <CardHeader kicker="Momentum" title="New tiles per week" actions={<MethodChip method={data.methodology} />} />
+          <StackedBars height={200} ariaLabel="New tiles per week, last 12 weeks" format={v => `${Math.round(v)}`}
+            data={data.weekly.map(w => ({
+              key: w.week_start, label: formatDate(w.week_start), title: `Week of ${formatDate(w.week_start)}`,
+              segments: [{ key: 'new', label: 'New tiles', value: w.new_tiles, color: 'var(--accent-strong)' }],
+            }))} />
+          {next && (
+            <p className={page.small}>
+              <b>{formatNumber(next.remaining)}</b> tiles to {formatNumber(next.target)}
+              {next.eta_days != null ? <> · {etaLabel(next.eta_days)} at your 8-week pace ({next.pace_per_week}/week)</> : ' · explore somewhere new to set a pace'}
+            </p>
+          )}
+        </Card>
+        <NewGround recent={data.recent} />
+      </div>
+      <PrivacyZones state={zoneState} />
+    </>
+  )
+}
+
+function Kpi({ label, value, hint }) {
+  return (
+    <div className={page.kpi}>
+      <span className={page.muted}>{label}</span>
+      <span className={styles.kpiValue}>{value}</span>
+      {hint && <span className={page.small}>{hint}</span>}
+    </div>
+  )
+}
+
+function NewGround({ recent }) {
+  return (
+    <Card>
+      <CardHeader kicker="Discoveries" title="New ground" />
+      {recent.length === 0 ? <p className={page.muted}>No new tiles lately.</p> : (
+        <ul className={page.list}>
+          {recent.map(r => {
+            const { icon: Icon, color } = sportMeta(r.sport)
+            return (
+              <li key={r.activity_id} className={page.between}>
+                <Link to={`?activity=${encodeURIComponent(r.activity_id)}`} className={styles.groundLink}>
+                  <Icon size={15} style={{ color }} aria-hidden="true" />
+                  <span className={page.truncate}>{r.name ?? r.sport}</span>
+                  <span className={page.muted}>{formatRelativeDay(r.start_date)}</span>
+                </Link>
+                <Pill tone="accent">+{r.new_tiles}</Pill>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </Card>
+  )
+}
+
+function MapCard({ zoneState }) {
+  const { notify } = useToast()
+  const [params, setParams] = useSearchParams()
+  const activity = params.get('activity')
+  const [sport, setSport] = useState('all')
+  const [layers, setLayers] = useState({ heat: true, tiles: true, square: true })
+  const [streets, setStreets] = useState(() => readPref(STREETS_KEY) === 'on')
+  const tiles = useExplorerTiles()
+  const heat = useRouteHeatmap(sport === 'all' ? null : sport)
+  const allHeat = useRouteHeatmap(null)
+  const track = useTrack(activity)
+  const home = useHome()
+  const sports = useMemo(() => [...new Set((allHeat.data?.lines ?? []).map(l => l.sport))].sort(), [allHeat.data])
+
+  const toggleStreets = () => {
+    const next = !streets
+    setStreets(next)
+    writePref(STREETS_KEY, next ? 'on' : null)
+    if (next) notify('Streets on: map images now come from OpenFreeMap, which can see the area you are viewing.')
+  }
+  const toggle = key => setLayers(l => ({ ...l, [key]: !l[key] }))
+
+  return (
+    <Card>
+      <CardHeader kicker="The map" title={track.data ? `${track.data.sport} · ${formatDate(track.data.date)}` : 'Your tiles and routes'}
+        actions={track.data && (
+          <Button size="small" variant="ghost" icon={X} onClick={() => setParams({})}>
+            {track.data.new_tiles ? `+${track.data.new_tiles} new tiles` : 'Clear'}
+          </Button>
+        )} />
+      <div className={styles.toolbar}>
+        <div className={styles.toggles} role="group" aria-label="Map layers">
+          {[['heat', 'Heatmap'], ['tiles', 'Tiles'], ['square', 'Square']].map(([key, label]) => (
+            <label key={key} className={page.row}><input type="checkbox" checked={layers[key]} onChange={() => toggle(key)} /> {label}</label>
+          ))}
+          <label className={page.row}><input type="checkbox" checked={streets} onChange={toggleStreets} /> Streets</label>
+        </div>
+        {sports.length > 1 && <Segmented label="Sport" value={sport} onChange={setSport} options={[['all', 'All'], ...sports.map(s => [s, s])]} />}
+      </div>
+      {tiles.isError ? <ErrorState error={tiles.error} onRetry={tiles.refetch} /> : (
+        <Suspense fallback={<Skeleton height={460} />}>
+          <ExplorerMap tiles={tiles.data} lines={heat.data?.lines ?? []} track={track.data} zones={zoneState.zones}
+            draftZone={zoneState.draft} homeOutline={home.data?.home?.levels?.city?.outline} layers={layers} streets={streets}
+            placing={zoneState.placing} onPick={zoneState.pick} />
+        </Suspense>
+      )}
+      {zoneState.placing && <ZoneDraftBar state={zoneState} />}
+      <p className={page.small}>
+        <MapIcon size={12} aria-hidden="true" /> Routes and tiles stay on this computer.
+        {streets ? ' Street map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.' : ' Turn on Streets for a street map (loaded from OpenFreeMap).'}
+      </p>
+    </Card>
+  )
+}
+
+// --- privacy zones ------------------------------------------------------------------------------
+
+/** Zone list plus the "click the map to place a zone" draft, shared by the map card and the zones card. */
+function useZoneDraft() {
+  const zones = usePrivacyZones()
+  const [placing, setPlacing] = useState(false)
+  const [draft, setDraft] = useState(null)
+  return {
+    zones: zones.data ?? [],
+    placing,
+    draft,
+    start: () => { setPlacing(true); setDraft(null) },
+    cancel: () => { setPlacing(false); setDraft(null) },
+    pick: ({ lat, lon }) => setDraft(d => ({ lat, lon, radius_m: d?.radius_m ?? 500 })),
+    radius: r => setDraft(d => (d ? { ...d, radius_m: r } : d)),
+  }
+}
+
+function ZoneDraftBar({ state }) {
+  const add = useAddPrivacyZone()
+  const { notify } = useToast()
+  const save = () => add.mutate({ lat: state.draft.lat, lon: state.draft.lon, radius_m: state.draft.radius_m }, {
+    onSuccess: () => { notify('Privacy zone saved. Routes inside it are hidden.'); state.cancel() },
+    onError: e => notify(e.message, 'error'),
+  })
+  return (
+    <div className={styles.draftBar} role="status">
+      {state.draft ? (
+        <>
+          <Segmented label="Zone radius" value={state.draft.radius_m} onChange={state.radius} options={RADII} />
+          <Button size="small" variant="primary" onClick={save} disabled={add.isPending}>Save zone</Button>
+        </>
+      ) : <span>Click the map where the zone should be centred.</span>}
+      <Button size="small" variant="ghost" onClick={state.cancel}>Cancel</Button>
+    </div>
+  )
+}
+
+function PrivacyZones({ state }) {
+  const { isDemo } = useMode()
+  const remove = useDeletePrivacyZone()
+  const { notify } = useToast()
+  if (isDemo) return null
+  return (
+    <Card id="privacy-zones">
+      <CardHeader kicker="Privacy" title="Privacy zones" actions={<ShieldCheck size={16} />} />
+      <div className={page.stack}>
+        {state.zones.length === 0 ? (
+          <p className={page.small}>
+            Hide the start and end of routes near home or work before you share a screenshot. Zones hide map lines only; tiles still count.
+          </p>
+        ) : (
+          <ul className={page.list}>
+            {state.zones.map(z => (
+              <li key={z.zone_id} className={page.between}>
+                <span>{z.label || 'Zone'} · {z.radius_m >= 1000 ? `${z.radius_m / 1000} km` : `${z.radius_m} m`}</span>
+                <Button size="small" variant="ghost" icon={Trash2} iconOnly aria-label="Delete zone" disabled={remove.isPending}
+                  onClick={() => remove.mutate(z.zone_id, { onError: e => notify(e.message, 'error') })} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {!state.placing && <div><Button size="small" onClick={state.start}>Add a zone on the map</Button></div>}
+      </div>
+    </Card>
+  )
+}

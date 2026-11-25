@@ -1,4 +1,5 @@
 import { Route } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useSavePreferences } from '../../api/hooks.js'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
 import { Card, CardHeader } from '../../components/ui/index.jsx'
@@ -23,6 +24,10 @@ export function TracksCard({ settings }) {
         <p className={page.small}>
           Each sync fetches up to 20 routes from Garmin, newest first. Routes are simplified and kept in the local
           database only. They are never included in the ML export or sent to any other service. Backups include them.
+        </p>
+        <p className={page.small}>
+          The Explorer map draws them on a plain background. Its <b>Streets</b> switch (off by default, remembered per browser)
+          loads a street map from OpenFreeMap, which can see the area you're viewing. <Link to="/explorer#privacy-zones">Privacy zones</Link> hide routes near home.
         </p>
       </div>
     </Card>

@@ -21,6 +21,7 @@ export const keys = {
   reports: mode => ['reports', mode],
   llmStatus: ['llm', 'status'],
   agentToken: ['agent', 'token'],
+  explorer: (mode, ...rest) => ['explorer', mode, ...rest],
 }
 
 function useModeQuery(key, path, params, options = {}) {
@@ -86,7 +87,7 @@ function useLiveMutation(fn, invalidate) {
 }
 
 /** Everything derived from synced data changes after a sync. */
-const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'recovery', 'journey', 'achievements', 'weather', 'reports']
+const ALL_DATA = ['settings', 'today', 'journal', 'training', 'activities', 'recovery', 'journey', 'achievements', 'weather', 'reports', 'explorer']
 
 export const useSync = () => useLiveMutation(body => request('/api/sync', { method: 'POST', body }), ALL_DATA)
 /** Background sync (onboarding): start it, then poll its progress every second while it runs. */
@@ -168,3 +169,17 @@ export const useAsk = () => {
   const { mode } = useMode()
   return useMutation({ mutationFn: ({ question, history }) => request('/api/ask', { method: 'POST', body: { question, history }, params: { mode } }) })
 }
+
+// --- Explorer ----------------------------------------------------------------------------------
+export const useExplorer = () => useModeQuery(mode => keys.explorer(mode, 'summary'), '/api/explorer')
+export const useExplorerTiles = () => useModeQuery(mode => keys.explorer(mode, 'tiles'), '/api/explorer/tiles')
+export const useRouteHeatmap = sport =>
+  useModeQuery(mode => keys.explorer(mode, 'heatmap', sport ?? 'all'), '/api/explorer/heatmap', sport ? { sport } : {}, { placeholderData: keepPreviousData })
+export const useTrack = activityId =>
+  useModeQuery(mode => keys.explorer(mode, 'track', activityId), `/api/activities/${encodeURIComponent(activityId ?? '')}/track`, {}, { enabled: Boolean(activityId), retry: false })
+export const usePrivacyZones = () => useModeQuery(mode => keys.explorer(mode, 'zones'), '/api/explorer/privacy-zones')
+const ROUTE_VIEWS = ['explorer', 'activities', 'today']
+export const useAddPrivacyZone = () =>
+  useLiveMutation(zone => request('/api/explorer/privacy-zones', { method: 'POST', body: zone, params: { mode: 'live' } }), ROUTE_VIEWS)
+export const useDeletePrivacyZone = () =>
+  useLiveMutation(id => request(`/api/explorer/privacy-zones/${id}`, { method: 'DELETE', params: { mode: 'live' } }), ROUTE_VIEWS)

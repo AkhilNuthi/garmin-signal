@@ -313,7 +313,7 @@ function PrivacyCard({ settings }) {
         <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Automatic backups before upgrades</span><span className={page.muted}>kept automatically</span></li>
         <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Schema · normalizer</span><span className={page.muted}>v{settings.schema_version} · v{settings.normalizer_version ?? '—'}</span></li>
       </ul>
-      <p className={page.note} style={{ marginTop: 10 }}>Owner names, profile IDs and device IDs are stripped from stored Garmin payloads. GPS coordinates stay in the local database and are never returned by the API. Signal v{settings.version}.</p>
+      <p className={page.note} style={{ marginTop: 10 }}>Owner names, profile IDs and device IDs are stripped from stored Garmin payloads. GPS tracks, tiles and maps stay in the local database and are shown only in this app. They are never included in the ML export or sent to the ML worker or any other service. Backups include tracks. With Streets on, Explorer map images come from OpenFreeMap, which can see the area you're viewing. Signal v{settings.version}.</p>
     </Card>
   )
 }

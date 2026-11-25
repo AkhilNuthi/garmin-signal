@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Check, MapPin, PenLine, Thermometer, Trophy, X } from 'lucide-react'
 import { useSaveNote } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
 import { formatDuration, formatKm, formatPace, formatRelativeDay, humanizeLabel } from '../../lib/format.js'
 import { ShareBar } from '../charts/ShareBar.jsx'
+import { RouteSketch } from './RouteSketch.jsx'
 import { ZONES } from '../readiness.js'
 import { sportMeta } from '../sport/sportMeta.js'
 import { Button, Pill, inputClass } from '../ui/index.jsx'
@@ -35,6 +37,12 @@ export function ActivityCard({ activity: a, compact = false, weather }) {
           </span>
         </div>
         {a.is_pr && <Pill tone="accent"><Trophy size={11} /> PR</Pill>}
+        {a.route_preview?.length > 0 && (
+          <Link to={`/explorer?activity=${encodeURIComponent(a.activity_id)}`} className={styles.routeLink} title="Open on the Explorer map">
+            <RouteSketch lines={a.route_preview} size={compact ? 48 : 64} label={`Route of ${a.name}`} />
+            {a.new_tiles > 0 && <Pill tone="accent">+{a.new_tiles} tiles</Pill>}
+          </Link>
+        )}
       </div>
       <dl className={styles.stats}>
         <div><dt>Time</dt><dd>{formatDuration(a.duration_seconds)}</dd></div>

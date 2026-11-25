@@ -11,6 +11,7 @@ import { WEEKDAYS_SHORT, todayISO } from '../../lib/dates.js'
 import { formatCompact, formatDate, formatHours, formatKm, formatNumber, formatRelativeDay } from '../../lib/format.js'
 import page from '../page.module.css'
 import styles from './today.module.css'
+import { useNewGroundToast } from './useNewGroundToast.js'
 import { WeeklyReportCard } from './WeeklyReportCard.jsx'
 
 function greeting() {
@@ -20,6 +21,7 @@ function greeting() {
 
 export default function TodayPage() {
   const query = useToday()
+  useNewGroundToast(query.data?.explorer_latest)
   return (
     <div className={page.page}>
       <header className={page.header}>

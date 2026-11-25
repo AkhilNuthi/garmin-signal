@@ -1,0 +1,90 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ModeProvider } from '../../app/providers/ModeProvider.jsx'
+import { ToastProvider } from '../../app/providers/ToastProvider.jsx'
+import { RouteSketch } from '../../components/activity/RouteSketch.jsx'
+import { useNewGroundToast } from '../today/useNewGroundToast.js'
+import ExplorerPage from './ExplorerPage.jsx'
+
+vi.mock('./ExplorerMap.jsx', () => ({ default: props => <div data-testid="map" data-tiles={props.tiles?.tiles?.length ?? 0} /> }))
+
+const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+
+const SUMMARY = {
+  zoom: 14, tile_km: 1.66,
+  totals: { tiles: 44, max_square: 6, cluster: 23, gps_activities: 119, new_7d: 1, new_30d: 6 },
+  next_milestone: { target: 100, remaining: 56, eta_days: 40, pace_per_week: 1.1 },
+  square_gap: { size: 7, missing: 7 },
+  weekly: [{ week_start: '2026-11-10', new_tiles: 4 }, { week_start: '2026-11-17', new_tiles: 1 }],
+  recent: [{ activity_id: 'a1', start_date: '2026-11-16', new_tiles: 3, total_after: 44, sport: 'Run', name: 'Morning run' }],
+  methodology: { id: 'explorer', grade: 'B', grade_label: 'Published method, adapted', summary: 's', refs: ['r'], version: '1.0', doc: 'd' },
+}
+
+function wrap(ui, initial = '/explorer') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[initial]}><ModeProvider><ToastProvider>{ui}</ToastProvider></ModeProvider></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+function stubApi(summary = SUMMARY) {
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    if (url.startsWith('/api/explorer/tiles')) return json({ zoom: 14, tiles: [{ x: 1, y: 2, first_date: '2026-11-16', visits: 1, cluster: false, new: true }], max_square: null, gap: null })
+    if (url.startsWith('/api/explorer/heatmap')) return json({ count: 1, lines: [{ activity_id: 'a1', sport: 'Run', coords: [[8.5, 47.4], [8.6, 47.4]] }] })
+    if (url.startsWith('/api/explorer/privacy-zones')) return json([])
+    if (url.startsWith('/api/explorer')) return json(summary)
+    return json({})
+  }))
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.localStorage.clear()
+})
+
+describe('ExplorerPage', () => {
+  it('shows totals, the map, weekly bars and new ground', async () => {
+    stubApi()
+    wrap(<ExplorerPage />)
+    expect(await screen.findByText('6×6')).toBeTruthy()
+    expect(screen.getByText('7 tiles to a 7×7')).toBeTruthy()
+    expect(screen.getByText('Morning run')).toBeTruthy()
+    expect(screen.getByText(/≈ 6 weeks at your 8-week pace/)).toBeTruthy()
+    expect((await screen.findByTestId('map')).dataset.tiles).toBe('1')
+  })
+
+  it('explains an empty explorer', async () => {
+    stubApi({ ...SUMMARY, totals: { ...SUMMARY.totals, tiles: 0 } })
+    wrap(<ExplorerPage />)
+    expect(await screen.findByText('No GPS routes yet')).toBeTruthy()
+  })
+})
+
+describe('RouteSketch', () => {
+  it('draws a path for a route and nothing for an empty one', () => {
+    const { container, rerender } = render(<RouteSketch lines={[[[8.5, 47.4], [8.51, 47.41], [8.52, 47.4]]]} />)
+    expect(container.querySelector('path').getAttribute('d')).toMatch(/^M/)
+    rerender(<RouteSketch lines={[[[8.5, 47.4]]]} />)
+    expect(container.querySelector('svg')).toBeNull()
+  })
+})
+
+describe('new-ground toast on Today', () => {
+  function Probe({ latest }) {
+    useNewGroundToast(latest)
+    return null
+  }
+
+  it('fires once per activity', async () => {
+    const latest = { activity_id: 'a1', new_tiles: 7, name: 'Morning run' }
+    const first = wrap(<Probe latest={latest} />, '/today')
+    expect(await screen.findByText(/\+7 new tiles on Morning run/)).toBeTruthy()
+    first.unmount()
+    wrap(<Probe latest={latest} />, '/today')
+    expect(screen.queryByText(/\+7 new tiles/)).toBeNull()
+  })
+})

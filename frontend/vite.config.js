@@ -9,7 +9,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         // Long-lived vendor chunks so page code changes don't invalidate library caches.
-        manualChunks: { react: ['react', 'react-dom', 'react-router-dom'], query: ['@tanstack/react-query'] },
+        manualChunks: { react: ['react', 'react-dom', 'react-router-dom'], query: ['@tanstack/react-query'], maplibre: ['maplibre-gl'] },
       },
     },
   },
