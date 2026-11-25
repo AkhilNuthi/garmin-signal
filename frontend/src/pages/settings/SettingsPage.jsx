@@ -15,9 +15,10 @@ import page from '../page.module.css'
 import BackupCard from './BackupCard.jsx'
 import { PasswordCard } from './PasswordCard.jsx'
 import styles from './settings.module.css'
+import { TracksCard } from './TracksCard.jsx'
 import { WeatherCard } from './WeatherCard.jsx'
 
-const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', steps: 'Lifetime steps' }
+const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', tracks: 'GPS routes', steps: 'Lifetime steps' }
 
 export default function SettingsPage() {
   const settings = useSettings()
@@ -47,6 +48,7 @@ export default function SettingsPage() {
             <ExpeditionCard settings={settings.data} />
             <HomeCard live={settings.data.live_configured} />
             <WeatherCard settings={settings.data} />
+            <TracksCard settings={settings.data} />
             <AppearanceCard />
             <ForecastsCard settings={settings.data} />
             <PrivacyCard settings={settings.data} />
@@ -152,7 +154,7 @@ function SyncCard({ settings }) {
     onSuccess: r => { notify(`Synced ${r.activities} activities and ${r.daily_records} wellness days`); setMode('live') },
     onError: e => notify(e.message, 'error'),
   })
-  const streams = ['activities', 'wellness', 'vo2max', 'steps'].map(name => settings.sync.find(s => s.stream === name) ?? { stream: name })
+  const streams = ['activities', 'wellness', 'vo2max', ...(settings.tracks_enabled ? ['tracks'] : []), 'steps'].map(name => settings.sync.find(s => s.stream === name) ?? { stream: name })
 
   return (
     <Card>

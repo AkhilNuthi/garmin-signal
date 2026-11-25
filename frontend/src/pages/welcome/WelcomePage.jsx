@@ -143,6 +143,7 @@ const STAGE_LABELS = {
   activities: 'Activities',
   wellness: 'Sleep, HRV and daily summaries',
   vo2max: 'VO₂ max',
+  tracks: 'GPS routes',
   steps: 'Lifetime step history',
 }
 

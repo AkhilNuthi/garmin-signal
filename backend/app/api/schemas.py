@@ -52,6 +52,7 @@ class PreferencesPatch(BaseModel):
     check_updates: bool | None = None
     forecasts_enabled: bool | None = None
     weather_enabled: bool | None = None
+    tracks_enabled: bool | None = None
     llm_provider: Literal["ollama", "anthropic", "off"] | None = None
     ollama_model: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9._:/-]+$")
     anthropic_model: str | None = Field(default=None, max_length=80, pattern=r"^claude-[a-z0-9.-]+$")
@@ -158,4 +159,5 @@ class SettingsResponse(BaseModel):
     sync: list[SyncStreamStatus]
     forecasts: ForecastsStatus
     weather_enabled: bool = False
+    tracks_enabled: bool = True
     assistant: dict[str, Any] = {}

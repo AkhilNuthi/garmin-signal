@@ -261,6 +261,57 @@ def last_weather_date(db: sqlite3.Connection) -> str | None:
     return db.execute("SELECT MAX(obs_date) FROM weather_hourly").fetchone()[0]
 
 
+# --- GPS tracks -------------------------------------------------------------------------------
+
+NON_GPS_SPORTS = ("Badminton", "Strength", "Cardio", "Yoga", "Racquet")
+TRACK_MAX_ATTEMPTS = 3
+
+
+def tracks_pending(db: sqlite3.Connection, limit: int) -> list[str]:
+    """Activities with a start position whose track was never fetched (or failed < 3 times), newest first."""
+    marks = ",".join("?" * len(NON_GPS_SPORTS))
+    sql = f"""SELECT a.activity_id FROM activities a LEFT JOIN activity_tracks t USING (activity_id)
+        WHERE json_extract(a.raw_json, '$.startLatitude') IS NOT NULL AND a.sport NOT IN ({marks})
+          AND (t.activity_id IS NULL OR (t.status = 'error' AND t.attempts < ?))
+        ORDER BY a.start_date DESC, a.activity_id DESC LIMIT ?"""
+    return [r[0] for r in db.execute(sql, (*NON_GPS_SPORTS, TRACK_MAX_ATTEMPTS, limit))]
+
+
+def upsert_track(db: sqlite3.Connection, activity_id: str, track: dict[str, Any], source: str = "details") -> None:
+    bbox = track.get("bbox") or (None, None, None, None)
+    db.execute(
+        """INSERT INTO activity_tracks(activity_id,status,source,segments_json,points_raw,points_kept,
+            min_lat,min_lon,max_lat,max_lon,attempts,last_error,fetched_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,1,NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+        ON CONFLICT(activity_id) DO UPDATE SET status=excluded.status,source=excluded.source,
+            segments_json=excluded.segments_json,points_raw=excluded.points_raw,points_kept=excluded.points_kept,
+            min_lat=excluded.min_lat,min_lon=excluded.min_lon,max_lat=excluded.max_lat,max_lon=excluded.max_lon,
+            attempts=activity_tracks.attempts+1,last_error=NULL,fetched_at=excluded.fetched_at""",
+        (activity_id, track["status"], source, _dump(track.get("segments") or []),
+         track.get("points_raw"), track.get("points_kept"), *bbox),
+    )
+
+
+def record_track_failure(db: sqlite3.Connection, activity_id: str, status: str, error: str | None = None) -> None:
+    """Mark a track ``unavailable`` (permanent) or ``error`` (retried until TRACK_MAX_ATTEMPTS)."""
+    db.execute(
+        """INSERT INTO activity_tracks(activity_id,status,attempts,last_error,fetched_at)
+        VALUES(?,?,1,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+        ON CONFLICT(activity_id) DO UPDATE SET status=excluded.status,attempts=activity_tracks.attempts+1,
+            last_error=excluded.last_error,fetched_at=excluded.fetched_at""",
+        (activity_id, status, error),
+    )
+
+
+def list_tracks(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Stored ``ok`` tracks with their activity's date and sport, oldest first."""
+    sql = """SELECT t.activity_id, a.start_date, a.start_time_local, a.sport, t.segments_json
+        FROM activity_tracks t JOIN activities a USING (activity_id)
+        WHERE t.status = 'ok' ORDER BY a.start_date, a.start_time_local, t.activity_id"""
+    return [{**{k: r[k] for k in ("activity_id", "start_date", "start_time_local", "sport")},
+             "segments": json_load(r["segments_json"], [])} for r in db.execute(sql)]
+
+
 # --- weekly reports ---------------------------------------------------------------------------
 
 def upsert_weekly_report(db: sqlite3.Connection, week_start: str, facts: dict[str, Any], body_md: str, generator: str, grounded: bool) -> None:

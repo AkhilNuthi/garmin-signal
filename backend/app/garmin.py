@@ -17,6 +17,8 @@ RETRYABLE_STATUS = {429, 502, 503, 504}
 MAX_RETRIES = 3
 # Garmin does not document range limits; 28-day windows are accepted by every endpoint we call.
 CHUNK_DAYS = 28
+TRACK_CHART_SIZE = 1
+TRACK_POLYLINE_SIZE = 10000  # Garmin downsamples longer tracks to this many points
 
 
 class GarminApiError(RuntimeError):
@@ -149,6 +151,11 @@ class GarminClient:
 
     def daily_steps(self, start: date, end: date) -> list[Any]:
         return _list_payload(self.get(f"/usersummary-service/stats/steps/daily/{start.isoformat()}/{end.isoformat()}"))
+
+    def activity_details(self, activity_id: str) -> Any:
+        """Per-activity details; ``geoPolylineDTO.polyline`` holds the GPS track (small chart size: only the track is used)."""
+        return self.get(f"/activity-service/activity/{activity_id}/details",
+                        {"maxChartSize": TRACK_CHART_SIZE, "maxPolylineSize": TRACK_POLYLINE_SIZE})
 
     def wellness_sources(self) -> dict[str, Callable[[date, date], list[Any]]]:
         """Daily wellness endpoints keyed by the raw-JSON namespace they are stored under."""

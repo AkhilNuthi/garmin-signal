@@ -46,6 +46,7 @@ def settings() -> dict[str, Any]:
             "sync": sync,
             "forecasts": {"enabled": settings_store.forecasts_enabled(), "last_prediction_at": repository.latest_prediction_at(db)},
             "weather_enabled": settings_store.weather_enabled(),
+            "tracks_enabled": settings_store.tracks_enabled(),
             "assistant": {
                 "provider": settings_store.llm_provider(),
                 "models": {p: settings_store.llm_model(p) for p in ("ollama", "anthropic")},
