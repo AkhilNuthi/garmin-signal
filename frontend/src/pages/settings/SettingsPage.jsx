@@ -15,9 +15,10 @@ import page from '../page.module.css'
 import BackupCard from './BackupCard.jsx'
 import { PasswordCard } from './PasswordCard.jsx'
 import styles from './settings.module.css'
+import { TracksCard } from './TracksCard.jsx'
 import { WeatherCard } from './WeatherCard.jsx'
 
-const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', steps: 'Lifetime steps' }
+const STREAM_LABELS = { activities: 'Activities', wellness: 'Sleep · HRV · daily summary', vo2max: 'VO₂ max', tracks: 'GPS routes', steps: 'Lifetime steps' }
 
 export default function SettingsPage() {
   const settings = useSettings()
@@ -47,6 +48,7 @@ export default function SettingsPage() {
             <ExpeditionCard settings={settings.data} />
             <HomeCard live={settings.data.live_configured} />
             <WeatherCard settings={settings.data} />
+            <TracksCard settings={settings.data} />
             <AppearanceCard />
             <ForecastsCard settings={settings.data} />
             <PrivacyCard settings={settings.data} />
@@ -152,7 +154,7 @@ function SyncCard({ settings }) {
     onSuccess: r => { notify(`Synced ${r.activities} activities and ${r.daily_records} wellness days`); setMode('live') },
     onError: e => notify(e.message, 'error'),
   })
-  const streams = ['activities', 'wellness', 'vo2max', 'steps'].map(name => settings.sync.find(s => s.stream === name) ?? { stream: name })
+  const streams = ['activities', 'wellness', 'vo2max', ...(settings.tracks_enabled ? ['tracks'] : []), 'steps'].map(name => settings.sync.find(s => s.stream === name) ?? { stream: name })
 
   return (
     <Card>
@@ -311,7 +313,7 @@ function PrivacyCard({ settings }) {
         <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Automatic backups before upgrades</span><span className={page.muted}>kept automatically</span></li>
         <li><span style={{ width: 15 }} /><span style={{ flex: 1 }}>Schema · normalizer</span><span className={page.muted}>v{settings.schema_version} · v{settings.normalizer_version ?? '—'}</span></li>
       </ul>
-      <p className={page.note} style={{ marginTop: 10 }}>Owner names, profile IDs and device IDs are stripped from stored Garmin payloads. GPS coordinates stay in the local database and are never returned by the API. Signal v{settings.version}.</p>
+      <p className={page.note} style={{ marginTop: 10 }}>Owner names, profile IDs and device IDs are stripped from stored Garmin payloads. GPS tracks, tiles and maps stay in the local database and are shown only in this app. They are never included in the ML export or sent to the ML worker or any other service. Backups include tracks. With Streets on, Explorer map images come from OpenFreeMap, which can see the area you're viewing. Signal v{settings.version}.</p>
     </Card>
   )
 }

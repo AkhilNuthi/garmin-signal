@@ -28,6 +28,7 @@ DEFAULT_DAYS = 90
 OVERLAP_DAYS = 3
 STREAMS = ("activities", "wellness", "vo2max")
 STEPS_STREAM = "steps"
+TRACKS_PER_SYNC = 20
 
 
 class SyncInProgress(RuntimeError):
@@ -127,6 +128,8 @@ def run_sync(client: GarminClient, *, today: date, full: bool = False, days: int
         _sync_wellness(client, starts["wellness"], today),
         _sync_vo2max(client, starts["vo2max"], today),
     ]
+    if tracks_report := _sync_tracks(client, today):
+        reports.append(tracks_report)
     if weather_report := sync_weather(today):
         reports.append(weather_report)
     by_stream = {r.stream: r for r in reports}
@@ -195,6 +198,54 @@ def _sync_vo2max(client: GarminClient, start: date, today: date) -> StreamReport
         with connection() as db:
             repository.record_sync(db, "vo2max", error=str(exc))
         logger.warning("VO2 max sync skipped", extra={"stream": "vo2max", "status_code": exc.status_code})
+    return report
+
+
+def _sync_tracks(client: GarminClient, today: date, *, limit: int = TRACKS_PER_SYNC, pause: float = 1.0,
+                 sleep: Callable[[float], None] = time.sleep) -> StreamReport | None:
+    """Fetch up to ``limit`` missing GPS tracks, newest first. Never fails the sync; a 429 stops it until next time."""
+    from .. import settings_store
+    from . import explorer, tracks
+
+    if not settings_store.tracks_enabled():
+        return None
+    with connection() as db:
+        pending = repository.tracks_pending(db, limit)
+    if not pending:
+        return None
+    report = StreamReport("tracks", today.isoformat(), today.isoformat())
+    progress.plan("tracks", len(pending))
+    for index, activity_id in enumerate(pending):
+        if index:
+            sleep(pause)  # be gentle with an undocumented rate limit
+        try:
+            track = tracks.build_track(client.activity_details(activity_id))
+        except GarminApiError as exc:
+            if exc.status_code == 429:
+                report.error = str(exc)
+                with connection() as db:
+                    repository.record_sync(db, "tracks", error=str(exc))
+                logger.warning("track sync rate limited", extra={"stream": "tracks", "fetched": report.rows})
+                break
+            status = "unavailable" if exc.status_code == 404 else "error"
+            with connection() as db:
+                repository.record_track_failure(db, activity_id, status, str(exc))
+            progress.tick("tracks")
+            continue
+        except (ValueError, TypeError, KeyError) as exc:
+            with connection() as db:
+                repository.record_track_failure(db, activity_id, "error", f"Unreadable track ({type(exc).__name__})")
+            progress.tick("tracks")
+            continue
+        with connection() as db:
+            repository.upsert_track(db, activity_id, track)
+        report.rows += 1
+        progress.tick("tracks")
+    with connection() as db:
+        if not report.error:
+            repository.record_sync(db, "tracks", synced_through=today.isoformat(), rows=report.rows)
+        if report.rows:
+            explorer.rebuild(db)
     return report
 
 

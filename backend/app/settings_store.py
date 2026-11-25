@@ -223,6 +223,11 @@ def weather_enabled() -> bool:
     return _preference("weather_enabled") is True
 
 
+def tracks_enabled() -> bool:
+    """GPS track download is on unless switched off (tracks never leave the local database)."""
+    return _preference("tracks_enabled") is not False
+
+
 # --- sync time and timezone ------------------------------------------------------------------
 
 def sync_daily_at() -> str:

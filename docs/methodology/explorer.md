@@ -1,0 +1,38 @@
+# Explorer tiles (v1.0, grade B)
+
+**Code:** [`tracks.py`](../../backend/app/services/tracks.py), [`tiles.py`](../../backend/app/services/tiles.py), [`explorer.py`](../../backend/app/services/explorer.py) · **Tests:** `test_tracks.py`, `test_tiles.py`, `test_explorer_api.py`
+
+## From watch to track
+
+- **Source:** Garmin's activity *details* endpoint (`geoPolylineDTO.polyline`), fetched during sync, up to 20 activities per sync, newest first. Indoor sports and activities without a start position are skipped.
+- **Cleaning:** fixes marked invalid, at (0, 0) or beyond the Web Mercator latitude limit (±85.05°) are dropped. A fix implying more than 60 m/s since the previous one is a spike and is dropped. After five spikes in a row the new position is trusted. A jump of more than 1 km starts a new segment, so a GPS dropout never draws a straight line across town.
+- **Simplification:** Douglas–Peucker (1973) with a 5 m tolerance in a local metre projection, capped at 4,000 points per activity by doubling the tolerance. Stored as Google encoded polylines (precision 1e-5°, about 1 m).
+
+## Tiles
+
+- **Grid:** the standard OpenStreetMap slippy-map tiles (Web Mercator) at **zoom 14**: about 2.4 km across at the equator, 1.5 km at 50° latitude.
+- **Coverage:** each straight piece of a simplified track is traced through the grid with the Amanatides & Woo (1987) traversal, so fast or diagonal stretches skip no tile. A piece that passes exactly through a tile corner counts both side tiles.
+- **First visit:** every rebuild replays all tracks in date order, so a tile's first visit belongs to the earliest activity that touched it, even when an older track arrives later.
+
+## Derived numbers
+
+| Number | Definition |
+|---|---|
+| Tiles | Distinct tiles any track has touched. |
+| Max square | Side of the largest fully visited N×N block (dynamic programming over visited tiles). |
+| Cluster | Size of the largest 4-connected group of tiles whose four neighbours are all visited. |
+| Next square | The (N+1)×(N+1) window touching a visited tile that needs the fewest new tiles. |
+| Milestone ETA | Tiles left to the next milestone (100, 250, 500, 1,000, …) divided by your daily rate of new tiles over the last 8 weeks. A plain extrapolation: new ground gets harder to find, so it is optimistic. |
+
+These are geometric definitions used by the community "explorer tiles" game, computed exactly; the ETA is the only estimate.
+
+## Privacy
+
+- Tracks, tiles and maps stay in the local database and are shown only in this app.
+- **Privacy zones** hide track points within the zone's radius from every map, route preview and track response. Tile counts still include them. A simplified straight piece whose ends lie outside a zone can still cross it.
+- The ML export gets per-day counts only (`new_tiles`, `explored_tiles_total`, `max_square`, `gps_activities`), never tile ids or coordinates.
+
+## Limitations
+
+- Tiles crossing the antimeridian (±180°) are not handled.
+- Garmin downsamples tracks longer than 10,000 points before Signal sees them.

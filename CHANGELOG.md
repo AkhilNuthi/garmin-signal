@@ -32,6 +32,17 @@ AI features that stay on your computer by default, plus weather context.
 - **New preferences:** `weather_enabled`, `llm_provider`, `ollama_model`, `anthropic_model`.
 - **New dependencies:** `mcp` and `anthropic`.
 
+### Explorer (in progress)
+- **GPS tracks:** sync downloads each outdoor activity's route (up to 20 per sync, newest first), cleans spikes and gaps, simplifies to 5 m and stores it locally (schema v9). Settings → GPS routes switches it off.
+- **Explorer API:** zoom-14 tiles visited, max square, cluster, next-square gap, milestone ETA, route heatmap, single tracks and privacy zones (`/api/explorer*`, `/api/activities/{id}/track`). Methodology: `docs/methodology/explorer.md`.
+- **Explorer badges:** Pathfinder, Cartographer, Square one, Ten by ten, New ground, Home turf.
+- **ML export:** new counts-only `explorer` dataset.
+- **Explorer page** (`/explorer`): MapLibre map, downloaded only on this page, on a plain offline background by default. Glowing route heatmap with a sport filter, visited tiles (cluster brighter, tiles new this week pulse unless reduced motion is on), max square with its N×N label and the next-square gap. Optional Streets (OpenFreeMap, remembered per browser). Also new tiles per week, new-ground list, milestone ETA and privacy zones placed by clicking the map.
+- **Route sketches** on activity cards with a `+N tiles` pill that opens the route on the Explorer map, and a one-time "+N new tiles" toast on Today.
+
+### Fixed
+- `/api/v1/journey` no longer sends the home city's coordinates to the ML worker.
+
 ## [0.7.0] - 2026-11-20
 
 Signal is now ready for Garmin owners who aren't developers: one-line install, setup in the browser, and no files to edit.

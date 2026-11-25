@@ -19,4 +19,5 @@ def journey(source: Source) -> dict[str, Any]:
 
 @router.get("/achievements")
 def achievements(source: Source) -> dict[str, Any]:
-    return achievements_view(source.activities(), source.step_days(), source.daily(), source.entries(), today=clock.today())
+    return achievements_view(source.activities(), source.step_days(), source.daily(), source.entries(), today=clock.today(),
+                              explorer=source.explorer()["activities"])

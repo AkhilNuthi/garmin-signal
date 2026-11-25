@@ -36,8 +36,11 @@ def init_db() -> None:
     from .migrations import migrate
 
     migrate(DB_PATH)
+    from .services import explorer
+
     with connection() as db:
         repository.reprocess_if_outdated(db)
+        explorer.rebuild_if_outdated(db)
 
 
 def json_load(value: str | None, fallback: Any = None) -> Any:

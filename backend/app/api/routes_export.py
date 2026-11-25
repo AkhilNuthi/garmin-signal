@@ -22,11 +22,12 @@ DATASETS = {
     "daily": (repository.list_daily, "metric_date"),
     "activities": (repository.list_activities, "start_date"),
     "steps": (repository.list_step_days, "step_date"),
+    "explorer": (repository.explorer_daily, "date"),  # counts only, never tiles or GPS
 }
 
 
 @router.get("/{dataset}")
-def export(dataset: Literal["daily", "activities", "steps"], since: date | None = None, until: date | None = None) -> dict[str, Any]:
+def export(dataset: Literal["daily", "activities", "steps", "explorer"], since: date | None = None, until: date | None = None) -> dict[str, Any]:
     fetch, date_key = DATASETS[dataset]
     with connection() as db:
         rows = fetch(db, since.isoformat() if since else None, until.isoformat() if until else None)

@@ -17,6 +17,8 @@ RETRYABLE_STATUS = {429, 502, 503, 504}
 MAX_RETRIES = 3
 # Garmin does not document range limits; 28-day windows are accepted by every endpoint we call.
 CHUNK_DAYS = 28
+TRACK_CHART_SIZE = 1
+TRACK_POLYLINE_SIZE = 10000  # Garmin downsamples longer tracks to this many points
 
 
 class GarminApiError(RuntimeError):
@@ -79,30 +81,43 @@ class GarminClient:
         except requests.RequestException as exc:
             raise GarminApiError(_safe_response_error(exc, "Token exchange failed"), _status_code(exc)) from exc
 
-    def get(self, path: str, params: dict[str, Any] | None = None, retry_auth: bool = True) -> Any:
+    def _send(self, path: str, params: dict[str, Any] | None, accept: str, retry_auth: bool = True) -> requests.Response:
+        """GET with one token refresh on 401 and backoff on retryable statuses; never raises on HTTP status."""
         token = self.access_token()
         attempt = 0
         while True:
             try:
                 response = requests.get(
                     f"{self.base_url}{path}",
-                    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                    headers={"Authorization": f"Bearer {token}", "Accept": accept},
                     params=params,
                     timeout=35,
                 )
-                if response.status_code == 401 and retry_auth:
-                    self.access_token(force_refresh=True)
-                    return self.get(path, params=params, retry_auth=False)
-                if response.status_code in RETRYABLE_STATUS and attempt < MAX_RETRIES:
-                    attempt += 1
-                    self._sleep(_retry_delay(response, attempt))
-                    continue
-                response.raise_for_status()
-                if not response.content:
-                    return None
-                return response.json()
             except requests.RequestException as exc:
                 raise GarminApiError(_safe_response_error(exc, "Garmin data request failed"), _status_code(exc)) from exc
+            if response.status_code == 401 and retry_auth:
+                self.access_token(force_refresh=True)
+                return self._send(path, params, accept, retry_auth=False)
+            if response.status_code in RETRYABLE_STATUS and attempt < MAX_RETRIES:
+                attempt += 1
+                self._sleep(_retry_delay(response, attempt))
+                continue
+            return response
+
+    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        response = self._send(path, params, "application/json")
+        try:
+            response.raise_for_status()
+            if not response.content:
+                return None
+            return response.json()
+        except requests.RequestException as exc:
+            raise GarminApiError(_safe_response_error(exc, "Garmin data request failed"), _status_code(exc)) from exc
+
+    def get_raw(self, path: str, params: dict[str, Any] | None = None, accept: str = "*/*") -> tuple[int, str, bytes]:
+        """Status, content type and body without raising on HTTP errors (for probing endpoints)."""
+        response = self._send(path, params, accept)
+        return response.status_code, response.headers.get("Content-Type", ""), response.content or b""
 
     # --- endpoints ----------------------------------------------------------------------------
 
@@ -136,6 +151,11 @@ class GarminClient:
 
     def daily_steps(self, start: date, end: date) -> list[Any]:
         return _list_payload(self.get(f"/usersummary-service/stats/steps/daily/{start.isoformat()}/{end.isoformat()}"))
+
+    def activity_details(self, activity_id: str) -> Any:
+        """Per-activity details; ``geoPolylineDTO.polyline`` holds the GPS track (small chart size: only the track is used)."""
+        return self.get(f"/activity-service/activity/{activity_id}/details",
+                        {"maxChartSize": TRACK_CHART_SIZE, "maxPolylineSize": TRACK_POLYLINE_SIZE})
 
     def wellness_sources(self) -> dict[str, Callable[[date, date], list[Any]]]:
         """Daily wellness endpoints keyed by the raw-JSON namespace they are stored under."""

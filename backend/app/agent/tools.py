@@ -298,7 +298,8 @@ def _get_journey(source: DataSource, today: date) -> dict[str, Any]:
 
 
 def _get_achievements(source: DataSource, today: date) -> dict[str, Any]:
-    return achievements_view(source.activities(), source.step_days(), source.daily(), source.entries(), today=today)
+    return achievements_view(source.activities(), source.step_days(), source.daily(), source.entries(), today=today,
+                             explorer=source.explorer()["activities"])
 
 
 def _weather_view(source: DataSource, today: date, days: int) -> dict[str, Any]:

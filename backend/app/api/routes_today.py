@@ -20,4 +20,5 @@ def today(source: Source) -> dict[str, Any]:
     return today_view(
         source.activities(since), source.daily(since), source.step_days(), source.entries(since),
         source.notes(), source.preferences(), today=now,
+        explorer_rows=source.explorer()["activities"], tracks=source.tracks(), zones=source.privacy_zones(),
     )

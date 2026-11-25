@@ -135,6 +135,25 @@ def test_chunks_are_inclusive_without_gaps_or_overlaps():
     assert list(iter_chunks(date(2026, 1, 2), date(2026, 1, 1))) == []
 
 
+def test_get_raw_reports_http_errors_without_raising(monkeypatch):
+    class Response:
+        status_code = 404
+        headers = {"Content-Type": "text/html"}
+        content = b"nope"
+
+    seen = {}
+
+    def get(url, headers, **kwargs):
+        seen.update(url=url, accept=headers["Accept"])
+        return Response()
+
+    monkeypatch.setattr("app.garmin.requests.get", get)
+    client = GarminClient(api_key="secret", base_url="https://example.test")
+    client._token, client._expires_at = "cached", int(time.time()) + 5000
+    assert client.get_raw("/a/1", accept="application/gpx+xml") == (404, "text/html", b"nope")
+    assert seen == {"url": "https://example.test/a/1", "accept": "application/gpx+xml"}
+
+
 def test_rate_limited_requests_back_off_and_retry(monkeypatch):
     class Response:
         def __init__(self, status_code, headers=None):

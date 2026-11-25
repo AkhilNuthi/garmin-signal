@@ -261,6 +261,106 @@ def last_weather_date(db: sqlite3.Connection) -> str | None:
     return db.execute("SELECT MAX(obs_date) FROM weather_hourly").fetchone()[0]
 
 
+# --- GPS tracks -------------------------------------------------------------------------------
+
+NON_GPS_SPORTS = ("Badminton", "Strength", "Cardio", "Yoga", "Racquet")
+TRACK_MAX_ATTEMPTS = 3
+
+
+def tracks_pending(db: sqlite3.Connection, limit: int) -> list[str]:
+    """Activities with a start position whose track was never fetched (or failed < 3 times), newest first."""
+    marks = ",".join("?" * len(NON_GPS_SPORTS))
+    sql = f"""SELECT a.activity_id FROM activities a LEFT JOIN activity_tracks t USING (activity_id)
+        WHERE json_extract(a.raw_json, '$.startLatitude') IS NOT NULL AND a.sport NOT IN ({marks})
+          AND (t.activity_id IS NULL OR (t.status = 'error' AND t.attempts < ?))
+        ORDER BY a.start_date DESC, a.activity_id DESC LIMIT ?"""
+    return [r[0] for r in db.execute(sql, (*NON_GPS_SPORTS, TRACK_MAX_ATTEMPTS, limit))]
+
+
+def upsert_track(db: sqlite3.Connection, activity_id: str, track: dict[str, Any], source: str = "details") -> None:
+    bbox = track.get("bbox") or (None, None, None, None)
+    db.execute(
+        """INSERT INTO activity_tracks(activity_id,status,source,segments_json,points_raw,points_kept,
+            min_lat,min_lon,max_lat,max_lon,attempts,last_error,fetched_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,1,NULL,strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+        ON CONFLICT(activity_id) DO UPDATE SET status=excluded.status,source=excluded.source,
+            segments_json=excluded.segments_json,points_raw=excluded.points_raw,points_kept=excluded.points_kept,
+            min_lat=excluded.min_lat,min_lon=excluded.min_lon,max_lat=excluded.max_lat,max_lon=excluded.max_lon,
+            attempts=activity_tracks.attempts+1,last_error=NULL,fetched_at=excluded.fetched_at""",
+        (activity_id, track["status"], source, _dump(track.get("segments") or []),
+         track.get("points_raw"), track.get("points_kept"), *bbox),
+    )
+
+
+def record_track_failure(db: sqlite3.Connection, activity_id: str, status: str, error: str | None = None) -> None:
+    """Mark a track ``unavailable`` (permanent) or ``error`` (retried until TRACK_MAX_ATTEMPTS)."""
+    db.execute(
+        """INSERT INTO activity_tracks(activity_id,status,attempts,last_error,fetched_at)
+        VALUES(?,?,1,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+        ON CONFLICT(activity_id) DO UPDATE SET status=excluded.status,attempts=activity_tracks.attempts+1,
+            last_error=excluded.last_error,fetched_at=excluded.fetched_at""",
+        (activity_id, status, error),
+    )
+
+
+def list_tracks(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Stored ``ok`` tracks with their activity's date and sport, oldest first."""
+    sql = """SELECT t.activity_id, a.start_date, a.start_time_local, a.sport, t.segments_json
+        FROM activity_tracks t JOIN activities a USING (activity_id)
+        WHERE t.status = 'ok' ORDER BY a.start_date, a.start_time_local, t.activity_id"""
+    return [{**{k: r[k] for k in ("activity_id", "start_date", "start_time_local", "sport")},
+             "segments": json_load(r["segments_json"], [])} for r in db.execute(sql)]
+
+
+def replace_explorer(db: sqlite3.Connection, state: dict[str, Any]) -> None:
+    z = state["zoom"]
+    db.execute("DELETE FROM explorer_tiles")
+    db.execute("DELETE FROM activity_explorer")
+    db.executemany(
+        "INSERT INTO explorer_tiles(z,x,y,first_activity_id,first_date,last_date,visit_count) VALUES(?,?,?,?,?,?,?)",
+        [(z, x, y, t["first_activity_id"], t["first_date"], t["last_date"], t["visit_count"]) for (x, y), t in state["tiles"].items()],
+    )
+    db.executemany(
+        """INSERT INTO activity_explorer(activity_id,start_date,tiles_visited,new_tiles,total_after,max_square_after,cluster_after)
+        VALUES(:activity_id,:start_date,:tiles_visited,:new_tiles,:total_after,:max_square_after,:cluster_after)""",
+        state["activities"],
+    )
+
+
+def get_explorer(db: sqlite3.Connection) -> dict[str, Any]:
+    """The stored explorer state, shaped like ``explorer.build`` output."""
+    tiles = {(r["x"], r["y"]): {k: r[k] for k in ("first_activity_id", "first_date", "last_date", "visit_count")}
+             for r in db.execute("SELECT * FROM explorer_tiles")}
+    zoom = db.execute("SELECT MAX(z) FROM explorer_tiles").fetchone()[0] or 14
+    activities = [dict(r) for r in db.execute("SELECT * FROM activity_explorer ORDER BY start_date, rowid")]
+    return {"zoom": zoom, "tiles": tiles, "activities": activities}
+
+
+def explorer_daily(db: sqlite3.Connection, start: str | None = None, end: str | None = None) -> list[dict[str, Any]]:
+    """Per-day explorer counts for the ML export: no tile ids, no geometry. Only days with a GPS activity."""
+    out: dict[str, dict[str, Any]] = {}
+    for r in db.execute("SELECT * FROM activity_explorer ORDER BY start_date, rowid"):
+        day = out.setdefault(r["start_date"], {"date": r["start_date"], "new_tiles": 0, "gps_activities": 0})
+        day["new_tiles"] += r["new_tiles"]
+        day["gps_activities"] += 1
+        day["explored_tiles_total"] = r["total_after"]
+        day["max_square"] = r["max_square_after"]
+    return [d for d in out.values() if (start is None or d["date"] >= start) and (end is None or d["date"] <= end)]
+
+
+def list_privacy_zones(db: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [dict(r) for r in db.execute("SELECT zone_id, lat, lon, radius_m, label FROM privacy_zones ORDER BY zone_id")]
+
+
+def add_privacy_zone(db: sqlite3.Connection, lat: float, lon: float, radius_m: int, label: str | None) -> int:
+    cursor = db.execute("INSERT INTO privacy_zones(lat,lon,radius_m,label) VALUES(?,?,?,?)", (lat, lon, radius_m, label))
+    return int(cursor.lastrowid or 0)
+
+
+def delete_privacy_zone(db: sqlite3.Connection, zone_id: int) -> bool:
+    return db.execute("DELETE FROM privacy_zones WHERE zone_id=?", (zone_id,)).rowcount > 0
+
+
 # --- weekly reports ---------------------------------------------------------------------------
 
 def upsert_weekly_report(db: sqlite3.Connection, week_start: str, facts: dict[str, Any], body_md: str, generator: str, grounded: bool) -> None:
@@ -336,6 +436,9 @@ def reprocess_all(db: sqlite3.Connection) -> dict[str, int]:
         _write_daily(db, day, raw)
         days += 1
     set_preference(db, "normalizer_version", norm.NORMALIZER_VERSION)
+    from .services import explorer  # local: explorer imports this module
+
+    explorer.rebuild(db)  # dates and sports may have been re-derived
     return {"activities": activities, "daily": days}
 
 

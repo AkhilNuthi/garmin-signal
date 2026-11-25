@@ -2,7 +2,7 @@
 
 **Your Garmin data, finally readable.** Signal turns what your Garmin watch records into a daily journal, training trends, recovery guidance and a walk around the Earth, and it runs entirely on your own computer.
 
-- **Private:** your data is stored on your computer and never uploaded anywhere, unless you choose Claude for Ask Signal.
+- **Private:** your data is stored on your computer and never uploaded anywhere, unless you choose Claude for Ask Signal. GPS routes never leave your computer (the optional Explorer street map is loaded from OpenFreeMap).
 - **Read-only:** Signal only reads from Garmin and never changes your account.
 - **Free and open:** no account and no subscription.
 
@@ -43,8 +43,9 @@ Want to look around first? Choose **Look around with demo data**. A made-up athl
 | **Training** | Weekly volume by sport, training load, heart-rate zones, VO₂ max, personal records, heat & humidity and a searchable activity log. |
 | **Recovery** | Nightly HRV against your normal range, sleep stages, resting heart rate, Body Battery and stress. |
 | **Expedition** | Your lifetime steps as a walk around the Earth on a 3D globe, with milestones from your home city outward. |
+| **Explorer** | Every ~2 km map tile your GPS routes have crossed: a glowing route heatmap, your biggest fully explored square, new ground per week and privacy zones. Routes stay on your computer; a street map is optional. |
 | **Ask** | Ask your data questions in plain English ("How did I sleep last week vs the week before?"). Every number in an answer is checked against your data. |
-| **Settings** | Garmin connection, sync schedule, AI assistants, weather, password, backups, forecasts and theme. |
+| **Settings** | Garmin connection, sync schedule, AI assistants, weather, GPS routes, password, backups, forecasts and theme. |
 
 Every number has a **Method** chip that explains how it's calculated and the science behind it ([full write-ups](docs/methodology/README.md)).
 

@@ -132,6 +132,33 @@ def _m8_weekly_reports(db: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
 
 
+def _m9_explorer(db: sqlite3.Connection) -> None:
+    """GPS tracks (simplified, encoded polylines) and the explorer tiles derived from them. Never exported."""
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS activity_tracks (
+            activity_id TEXT PRIMARY KEY REFERENCES activities(activity_id) ON DELETE CASCADE,
+            status TEXT NOT NULL CHECK (status IN ('ok','no_gps','unavailable','error')),
+            source TEXT, segments_json TEXT, points_raw INTEGER, points_kept INTEGER,
+            min_lat REAL, min_lon REAL, max_lat REAL, max_lon REAL,
+            attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT,
+            fetched_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS explorer_tiles (
+            z INTEGER NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL,
+            first_activity_id TEXT NOT NULL, first_date TEXT NOT NULL, last_date TEXT NOT NULL,
+            visit_count INTEGER NOT NULL, PRIMARY KEY (z, x, y))""")
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS activity_explorer (
+            activity_id TEXT PRIMARY KEY, start_date TEXT NOT NULL, tiles_visited INTEGER NOT NULL,
+            new_tiles INTEGER NOT NULL, total_after INTEGER NOT NULL,
+            max_square_after INTEGER NOT NULL, cluster_after INTEGER NOT NULL)""")
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS privacy_zones (
+            zone_id INTEGER PRIMARY KEY AUTOINCREMENT, lat REAL NOT NULL, lon REAL NOT NULL,
+            radius_m INTEGER NOT NULL CHECK (radius_m BETWEEN 100 AND 5000), label TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+
+
 Migration = tuple[int, str, Callable[[sqlite3.Connection], None]]
 
 MIGRATIONS: list[Migration] = [
@@ -143,6 +170,7 @@ MIGRATIONS: list[Migration] = [
     (6, "secrets entered in the app", _m6_secrets),
     (7, "hourly weather at home", _m7_weather),
     (8, "weekly reports", _m8_weekly_reports),
+    (9, "GPS tracks and explorer tiles", _m9_explorer),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 
