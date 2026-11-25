@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
 from typing import Any
@@ -12,12 +13,21 @@ from ..agent.tools import Tool
 from .base import ProviderUnavailable, ToolCall, ToolResult, Turn
 
 TIMEOUT_S = 180
-NUM_CTX = 16384  # Ollama's default context is too small for tool results
+# Room for the ~5k-token tools prompt plus a few rounds of results. Smaller means less GPU memory, so an 8B model
+# fits entirely on an 8 GB card; raise it with OLLAMA_NUM_CTX if answers get cut off.
+NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "12288"))
+KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")  # stay loaded between questions (Ollama's default is 5 minutes)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
 def _tool_spec(tool: Tool) -> dict[str, Any]:
     return {"type": "function", "function": {"name": tool.name, "description": tool.description, "parameters": tool.input_schema()}}
+
+
+def ollama_timing(data: dict[str, Any]) -> dict[str, float]:
+    """Ollama reports nanoseconds: model load, prompt processing and token generation."""
+    keys = {"load_ms": "load_duration", "prompt_ms": "prompt_eval_duration", "generate_ms": "eval_duration", "server_ms": "total_duration"}
+    return {name: round(data[key] / 1e6, 1) for name, key in keys.items() if isinstance(data.get(key), (int, float))}
 
 
 class OllamaSession:
@@ -43,7 +53,7 @@ class OllamaSession:
         text = _THINK.sub("", message.get("content") or "").strip()
         usage = {"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0}
         stop = "tool_use" if calls else ("max_tokens" if data.get("done_reason") == "length" else "done")
-        return Turn(text=text, tool_calls=calls, stop=stop, usage=usage)
+        return Turn(text=text, tool_calls=calls, stop=stop, usage=usage, timing=ollama_timing(data))
 
     def send_user(self, text: str) -> Turn:
         self.messages.append({"role": "user", "content": text})
@@ -74,7 +84,8 @@ class OllamaProvider:
         return self._capabilities
 
     def base_body(self, temperature: float) -> dict[str, Any]:
-        body: dict[str, Any] = {"model": self.model, "stream": False, "options": {"temperature": temperature, "num_ctx": NUM_CTX}}
+        body: dict[str, Any] = {"model": self.model, "stream": False, "keep_alive": KEEP_ALIVE,
+                                "options": {"temperature": temperature, "num_ctx": NUM_CTX}}
         if "thinking" in self.capabilities():
             body["think"] = False  # long hidden reasoning makes a local model several times slower; the tools do the work
         return body
@@ -101,7 +112,8 @@ class OllamaProvider:
         data = self.post("/api/chat", {**self.base_body(0.3), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
         message = data.get("message") or {}
         return Turn(text=_THINK.sub("", message.get("content") or "").strip(),
-                    usage={"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0})
+                    usage={"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0},
+                    timing=ollama_timing(data))
 
     def status(self) -> dict[str, Any]:
         try:

@@ -6,18 +6,22 @@ chance to correct or remove it, and the result says whether the final answer is 
 """
 from __future__ import annotations
 
+import json
+import os
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
 
 from .. import clock
 from ..agent.tools import TOOLS, run_tool
-from ..observability import logger
+from ..observability import LOG_FILE, logger
 from . import grounding
 from .base import Provider, ToolResult, Turn, add_usage, prompt
 
+TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_timings.jsonl")))
 MAX_ROUNDS = 8
 REPAIR_ROUNDS = 2
 REFUSED = "I can't help with that one. Try asking about your sleep, recovery, training or journal."
@@ -57,9 +61,32 @@ def _question_message(question: str, mode: str, today: date, history: list[dict[
     return "\n".join(lines)
 
 
-def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: list[Any]) -> list[ToolResult]:
+class _Timed:
+    """Wraps a provider session and records how long each model call takes, with the provider's own breakdown."""
+
+    def __init__(self, session: Any, timeline: list[dict[str, Any]]):
+        self.session, self.timeline = session, timeline
+
+    def _call(self, kind: str, fn: Any, arg: Any) -> Turn:
+        started = time.perf_counter()
+        turn = fn(arg)
+        self.timeline.append({"step": "model", "kind": kind, "ms": round((time.perf_counter() - started) * 1000, 1),
+                              "input_tokens": turn.usage.get("input_tokens", 0), "output_tokens": turn.usage.get("output_tokens", 0),
+                              "tool_calls": len(turn.tool_calls), **turn.timing})
+        return turn
+
+    def send_user(self, text: str) -> Turn:
+        return self._call("user", self.session.send_user, text)
+
+    def send_tool_results(self, results: list[ToolResult]) -> Turn:
+        return self._call("tool_results", self.session.send_tool_results, results)
+
+
+def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: list[Any],
+               timeline: list[dict[str, Any]] | None = None) -> list[ToolResult]:
     results = []
     for call in turn.tool_calls:
+        started = time.perf_counter()
         try:
             content = run_tool(call.name, call.args, mode)
             ok = True
@@ -70,6 +97,9 @@ def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: l
         except Exception as exc:  # a tool bug must not take the request down
             logger.warning("tool failed", extra={"tool": call.name, "error_type": type(exc).__name__})
             content, ok = {"error": "The tool failed; try different arguments."}, False
+        if timeline is not None:
+            timeline.append({"step": "tool", "tool": call.name, "ok": ok, "ms": round((time.perf_counter() - started) * 1000, 1),
+                             "result_chars": len(json.dumps(content, default=str))})
         sources.append({"tool": call.name, "args": call.args, "ok": ok})
         if ok:
             evidence.append(content)
@@ -79,8 +109,9 @@ def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: l
 
 
 def _drive(session: Any, turn: Turn, mode: str, sources: list, evidence: list, usage: dict, rounds: int) -> tuple[Turn, int]:
+    timeline = getattr(session, "timeline", None)
     while turn.stop == "tool_use" and rounds > 0:
-        turn = session.send_tool_results(_run_calls(turn, mode, sources, evidence))
+        turn = session.send_tool_results(_run_calls(turn, mode, sources, evidence, timeline))
         add_usage(usage, turn.usage)
         rounds -= 1
     return turn, rounds
@@ -89,7 +120,8 @@ def _drive(session: Any, turn: Turn, mode: str, sources: list, evidence: list, u
 def ask(question: str, mode: str, provider: Provider, history: list[dict[str, str]] | None = None) -> dict[str, Any]:
     started = time.perf_counter()
     today = clock.today()
-    session = provider.start(prompt("ask_system.md"), list(TOOLS.values()))
+    timeline: list[dict[str, Any]] = []
+    session = _Timed(provider.start(prompt("ask_system.md"), list(TOOLS.values())), timeline)
     sources: list[dict[str, Any]] = []
     evidence: list[Any] = [question]
     usage: dict[str, int] = {}
@@ -103,7 +135,9 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
         answer, check = REFUSED, {"checked": 0, "unsupported": [], "verified": True}
     else:
         answer = turn.text or GAVE_UP
+        started_check = time.perf_counter()
         check = grounding.check(answer, evidence)
+        timeline.append({"step": "grounding", "ms": round((time.perf_counter() - started_check) * 1000, 1)})
         if not check["verified"] and turn.stop == "done":
             repair = session.send_user(
                 "These numbers in your answer are not in any tool result: " + ", ".join(check["unsupported"])
@@ -116,6 +150,12 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
                 check = grounding.check(answer, evidence)
             check["repaired"] = True
 
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    latency_ms = round(elapsed_ms)
+    timings = summarize_timeline(timeline, round(elapsed_ms, 1))
+    log_timing({"provider": provider.name, "model": provider.model, "mode": mode, "question": question, "rounds": rounds,
+                "verified": check.get("verified"), "repaired": check.get("repaired", False), "latency_ms": latency_ms,
+                "summary": timings, "timeline": timeline})
     return {
         "answer": answer,
         "sources": sources,
@@ -125,5 +165,37 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
         "privacy": provider.privacy,
         "rounds": rounds,
         "usage": usage,
-        "latency_ms": round((time.perf_counter() - started) * 1000),
+        "latency_ms": latency_ms,
+        "timings": timings,
     }
+
+
+def summarize_timeline(timeline: list[dict[str, Any]], latency_ms: float) -> dict[str, float]:
+    """Where the time went: model calls (split into load / prompt / generate when the provider says), tools, grounding."""
+    model = [s for s in timeline if s["step"] == "model"]
+    out = {
+        "total_ms": latency_ms,
+        "model_ms": round(sum(s["ms"] for s in model), 1),
+        "model_calls": len(model),
+        "tool_ms": round(sum(s["ms"] for s in timeline if s["step"] == "tool"), 1),
+        "tool_calls": sum(1 for s in timeline if s["step"] == "tool"),
+        "grounding_ms": round(sum(s["ms"] for s in timeline if s["step"] == "grounding"), 1),
+        "input_tokens": sum(s.get("input_tokens", 0) for s in model),
+        "output_tokens": sum(s.get("output_tokens", 0) for s in model),
+    }
+    for key in ("load_ms", "prompt_ms", "generate_ms"):
+        if any(key in s for s in model):
+            out[key] = round(sum(s.get(key, 0) for s in model), 1)
+    out["other_ms"] = round(latency_ms - out["model_ms"] - out["tool_ms"] - out["grounding_ms"], 1)
+    return out
+
+
+def log_timing(entry: dict[str, Any]) -> None:
+    """One JSON line per question in logs/ask_timings.jsonl (local only; analyse with scripts/ask_timings.py)."""
+    try:
+        TIMINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        entry = {"timestamp": datetime.now(UTC).isoformat(timespec="seconds"), **entry}
+        with TIMINGS_FILE.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+    except OSError as exc:  # timing must never break an answer
+        logger.warning("could not write ask timings", extra={"error_type": type(exc).__name__})

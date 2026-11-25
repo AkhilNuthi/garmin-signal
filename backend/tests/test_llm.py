@@ -1,3 +1,4 @@
+import json
 import threading
 from types import SimpleNamespace
 
@@ -297,3 +298,18 @@ def test_thinking_models_run_with_thinking_off(monkeypatch):
     monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
     OllamaProvider("qwen3:8b", "http://x").complete("s", "u")
     assert bodies[0]["think"] is False
+
+
+def test_ask_records_where_the_time_went(frozen_today, tmp_path, monkeypatch):
+    log = tmp_path / "ask_timings.jsonl"
+    monkeypatch.setattr(agent, "TIMINGS_FILE", log)
+    provider = FakeProvider([
+        call("compare_periods", COMPARE),
+        Turn(text="Your sleep score averaged 70.0 this week.", timing={"prompt_ms": 30.0, "generate_ms": 12.0}),
+    ])
+    result = agent.ask("How did I sleep?", "demo", provider)
+    t = result["timings"]
+    assert t["model_calls"] == 2 and t["tool_calls"] == 1 and t["prompt_ms"] == 30.0 and t["generate_ms"] == 12.0
+    assert t["total_ms"] >= t["model_ms"] + t["tool_ms"]
+    entry = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    assert entry["question"] == "How did I sleep?" and [s["step"] for s in entry["timeline"]] == ["model", "tool", "model", "grounding"]

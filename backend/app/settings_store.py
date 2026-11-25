@@ -216,7 +216,8 @@ def llm_model(provider: str) -> str:
 
 
 def ollama_url() -> str:
-    return (os.getenv("OLLAMA_URL", "").strip() or "http://localhost:11434").rstrip("/")
+    # 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and waits 2 s per request.
+    return (os.getenv("OLLAMA_URL", "").strip() or "http://127.0.0.1:11434").rstrip("/")
 
 
 def weather_enabled() -> bool:
