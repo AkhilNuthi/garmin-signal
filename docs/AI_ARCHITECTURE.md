@@ -36,7 +36,7 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 |---|---|---|
 | Where it runs | This computer | Anthropic's API |
 | Privacy | Nothing leaves the machine | Question + tool results are sent to Anthropic; the UI says so |
-| Settings | `OLLAMA_URL`, model (default `qwen3:8b`), `num_ctx` 16k, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
+| Settings | `OLLAMA_URL`, model (default `qwen3:8b`), `num_ctx` 12k (`OLLAMA_NUM_CTX`), `keep_alive` 30m, `127.0.0.1` by default, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
 
 ## Speed
 
@@ -75,7 +75,7 @@ The weekly report applies the same check against its facts JSON. If the model in
 
 ## Evals
 
-[`backend/evals`](../backend/evals/README.md) holds 31 questions about the demo athlete with "today" frozen. They span lookups, aggregates, comparisons, trends, journal tags and five questions the data can't answer. Reference answers are **computed** from the demo data, not hard-coded. Each run scores correctness, tool choice, grounding, latency and cost per question, so models and prompt changes can be compared on the same footing.
+[`backend/evals`](../backend/evals/README.md) holds 39 questions about the demo athlete with "today" frozen. They span lookups, aggregates, comparisons, trends, journal tags and five questions the data can't answer. Reference answers are **computed** from the demo data, not hard-coded. Each run scores correctness, tool choice, grounding, latency and cost per question, so models and prompt changes can be compared on the same footing.
 
 ## Privacy model
 

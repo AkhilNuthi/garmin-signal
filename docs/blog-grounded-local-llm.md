@@ -7,7 +7,7 @@ Working title: **"My watch data, a local 8B model, and a rule: no number without
 3. **Design rule 1: models choose, code computes.** One read-only tool layer, with arithmetic tools so the model never sums. Show the `compare_periods` call and its JSON.
 4. **Design rule 2: check every number.** The grounding checker: extraction, unit conversions, tolerance, one repair turn. Show a caught hallucination and its repair.
 5. **One tool layer, three products.** The same tools power MCP (Claude Code can query my data), Ask and the weekly report.
-6. **Evals, not vibes.** 31 questions with references computed from synthetic data. Table: local `qwen3:8b` vs Claude Haiku / Opus, covering correctness, grounded %, latency and cost per question. What failed and why (date resolution? tool choice?).
+6. **Evals, not vibes.** 39 questions with references computed from synthetic data. Table: local `qwen3:8b` vs Claude Haiku / Opus, covering correctness, grounded %, latency and cost per question. What failed and why (date resolution? tool choice?).
 7. **Privacy as a feature.** Local by default; Claude opt-in with a banner; MCP behind a token; weather from the home city only.
 8. **What's next.** N-of-1 experiments from journal tags, FIT-file run analysis.
 
