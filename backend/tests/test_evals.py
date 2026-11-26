@@ -67,6 +67,7 @@ def test_matching_uses_tolerance():
     assert not matches("about 65", [70.0])
     assert matches("1 hour 6 minutes of deep sleep", [1.1])
     assert matches("your 10K took 54:00", [3240])
+    assert matches("Body Battery peaked at 100.0 on 2026-09-18.", [100.0]) and not matches("98 out of 100", [1.0])
 
 
 def _result(answer, tools=(), verified=True):

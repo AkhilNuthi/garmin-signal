@@ -67,7 +67,7 @@ STAT_PHRASES = {
     "total": ["What was my total {name} {window}?", "Add up my {name} {window}: what's the total?"],
 }
 DAYS = {
-    "yesterday": "yesterday", "today": "last night", "-2d": "on Sunday", "-4d": "last Friday", "-8d": "last Monday",
+    "yesterday": "yesterday", "today": "last night", "-2d": "on Sunday", "-4d": "last Friday", "-6d": "last Wednesday",
     "2026-11-03": "on November 3rd", "2026-10-20": "on 20 October", "2026-09-15": "on September 15", "2026-08-01": "on 1 August",
 }
 DAY_METRICS = {"resting_hr": "resting heart rate", "hrv_ms": "HRV", "sleep_score": "sleep score", "steps": "step count",
@@ -104,7 +104,8 @@ def candidates(rng: random.Random) -> list[dict]:
                 ref = {"fn": "stat", "args": {"metric": metric, "window": window, "stat": stat}}
                 if stat == "mean" and metric in ACTIVITY_METRICS:
                     continue
-                question = rng.choice(STAT_PHRASES[stat]).format(name=name, window=wphrase)
+                spoken = name.replace("daily ", "").replace(" per day", "") if stat == "total" else name  # not "total daily steps"
+                question = rng.choice(STAT_PHRASES[stat]).format(name=spoken, window=wphrase)
                 item = {"id": f"g-{metric}-{stat}-{window}", "category": "aggregate", "tags": ["generated", f"stat:{stat}"],
                         "question": question[0].upper() + question[1:],
                         "expected_tools": ACT_TOOLS + AGG_TOOLS if metric in ACTIVITY_METRICS else AGG_TOOLS, "reference": ref}

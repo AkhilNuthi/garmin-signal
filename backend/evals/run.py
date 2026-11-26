@@ -54,6 +54,7 @@ TOOLSETS = {
 NO_DATA = re.compile(r"\b(no data|not (?:available|tracked|recorded|something)|doesn'?t (?:have|track|record|include)|don'?t have|"
                      r"(?:does|do) not (?:have|track|record|include)|no access|not have access|isn'?t (?:available|tracked|recorded)|can'?t (?:see|find|answer|tell)|no (?:information|record|records)|not in)\b",
                      re.IGNORECASE)
+_EXEMPT = re.compile(r"(?<![\w.,:-])(100|[012])(?:\.0+)?(?![\w.,:%-]|\.\d)")
 _HOURS_MINUTES = re.compile(r"(\d+)\s*(?:h|hrs?|hours?)\s*(?:and\s*)?(\d+)\s*(?:m|mins?|minutes?)\b", re.IGNORECASE)
 # Approximate USD per million tokens: (input, output). Cache reads are billed at ~5% of input, writes at 125%.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
@@ -85,6 +86,7 @@ def select(items: list[dict], split: str | None = None, category: str | None = N
 
 def _found(answer: str) -> list[float]:
     found = [value for _, value, _ in numbers_in_text(answer)]
+    found += [float(v) for v in _EXEMPT.findall(answer)]  # grounding skips 0, 1, 2 and 100; a Body Battery of 100 is still an answer
     return found + [int(h) + int(m) / 60 for h, m in _HOURS_MINUTES.findall(answer)]  # "1 hour 6 minutes" -> 1.1
 
 
