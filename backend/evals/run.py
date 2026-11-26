@@ -75,7 +75,7 @@ def score(item: dict, result: dict) -> dict:
 
 def make_provider(name: str, model: str):
     if name == "ollama":
-        return OllamaProvider(model, os.getenv("OLLAMA_URL", "http://localhost:11434"))
+        return OllamaProvider(model, os.getenv("OLLAMA_URL", "http://127.0.0.1:11434"))
     return AnthropicProvider(model, os.getenv("ANTHROPIC_API_KEY", ""))
 
 

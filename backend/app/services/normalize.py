@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 
 # Bump whenever the derived columns change so stored rows are reprocessed from raw JSON.
-NORMALIZER_VERSION = 2
+NORMALIZER_VERSION = 3
 
 RAW_VERSION = 2
 DAILY_SOURCES = ("summary", "sleep", "hrv", "body_battery", "vo2max")
@@ -178,6 +179,17 @@ def _label(value: Any) -> str | None:
     return value.upper()
 
 
+def sleep_clock(raw: dict[str, Any], field: str) -> str | None:
+    """Garmin's *TimestampLocal sleep fields are epoch ms of local wall-clock time; return "HH:MM"."""
+    sleep = raw.get("sleep") if isinstance(raw.get("sleep"), dict) else None
+    value = (sleep or {}).get(field)
+    if value is None and sleep and isinstance(sleep.get("dailySleepDTO"), dict):
+        value = sleep["dailySleepDTO"].get(field)
+    if not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return datetime.fromtimestamp(value / 1000, UTC).strftime("%H:%M")
+
+
 def normalize_daily(raw: dict[str, Any], day: str) -> dict[str, Any]:
     """Derive every daily_metrics column from a (namespaced or legacy) raw payload."""
     bb_high = _num(raw, ("summary", "bodyBattery.maxValue"), ("body_battery", "bodyBatteryHighestValue"))
@@ -192,6 +204,8 @@ def normalize_daily(raw: dict[str, Any], day: str) -> dict[str, Any]:
         "light_s": _num(raw, ("sleep", "lightSleepSeconds")),
         "rem_s": _num(raw, ("sleep", "remSleepSeconds")),
         "awake_s": _num(raw, ("sleep", "awakeSleepSeconds")),
+        "sleep_start_local": sleep_clock(raw, "sleepStartTimestampLocal"),
+        "sleep_end_local": sleep_clock(raw, "sleepEndTimestampLocal"),
         # Nightly value only: the weekly average is a different measure and must not stand in for it.
         "hrv_ms": _num(raw, ("hrv", "lastNightAvg"), ("hrv", "lastNightAverage")),
         "hrv_weekly_avg": _num(raw, ("hrv", "weeklyAvg")),

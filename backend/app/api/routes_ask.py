@@ -1,19 +1,24 @@
 """Ask Signal (questions about your data) and the language-model settings behind it."""
 from __future__ import annotations
 
+import json
+import queue
 import threading
+from collections.abc import Iterator
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import config, settings_store
 from ..database import connection
 from ..llm import agent
 from ..llm.anthropic_provider import verify_key
-from ..llm.base import ProviderUnavailable
+from ..llm.base import Provider, ProviderUnavailable
 from ..llm.factory import get_provider
+from ..observability import logger
 
 router = APIRouter(prefix="/api", tags=["ask"])
 _busy = threading.Lock()  # one question at a time: a local model can only run one anyway
@@ -36,25 +41,76 @@ class KeyRequest(BaseModel):
     key: str = Field(min_length=20, max_length=300)
 
 
-def _ask(payload: AskRequest, mode: str) -> dict[str, Any]:
-    if not _busy.acquire(blocking=False):
-        raise HTTPException(status_code=409, detail="Still answering the previous question.")
+def _provider() -> Provider:
     try:
         provider = get_provider()
-        if provider is None:
-            raise HTTPException(status_code=503, detail=OFF_DETAIL)
-        if config.demo_only() and provider.name == "anthropic":  # a public demo must not spend someone's Claude credit
-            raise HTTPException(status_code=503, detail="This demo answers with a local model only.")
-        return agent.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history])
+    except ProviderUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if provider is None:
+        raise HTTPException(status_code=503, detail=OFF_DETAIL)
+    if config.demo_only() and provider.name == "anthropic":  # a public demo must not spend someone's Claude credit
+        raise HTTPException(status_code=503, detail="This demo answers with a local model only.")
+    return provider
+
+
+def _acquire() -> None:
+    if not _busy.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="Still answering the previous question.")
+
+
+def _ask(payload: AskRequest, mode: str) -> dict[str, Any]:
+    _acquire()
+    try:
+        return agent.ask(payload.question.strip(), mode, _provider(), [h.model_dump() for h in payload.history])
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     finally:
         _busy.release()
 
 
+def _sse(event: dict[str, Any]) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
+
+
+def _stream(payload: AskRequest, mode: str) -> Iterator[str]:
+    """Run the agent on a worker thread and relay its events as Server-Sent Events. The lock is already held."""
+    events: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+    def work() -> None:
+        try:
+            provider = get_provider()
+            result = agent.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history], events.put)
+            events.put({"type": "done", "result": result})
+        except ProviderUnavailable as exc:
+            events.put({"type": "error", "detail": str(exc)})
+        except Exception as exc:  # the stream has started, so report errors as an event rather than a status code
+            logger.warning("ask stream failed", extra={"error_type": type(exc).__name__})
+            events.put({"type": "error", "detail": "Something went wrong while answering. Try again."})
+        finally:
+            _busy.release()
+            events.put(None)
+
+    threading.Thread(target=work, daemon=True).start()
+    while (event := events.get()) is not None:
+        yield _sse(event)
+
+
 @router.post("/ask")
 async def ask(payload: AskRequest, mode: Mode = "demo") -> dict[str, Any]:
     return await run_in_threadpool(_ask, payload, "demo" if config.demo_only() else mode)
+
+
+@router.post("/ask/stream")
+def ask_stream(payload: AskRequest, mode: Mode = "demo") -> StreamingResponse:
+    """Like POST /ask, but streams progress: tool lookups, the answer as it's written, then the full result."""
+    _acquire()
+    try:
+        _provider()  # fail fast with a status code (off, no key, demo-only) before the stream starts
+    except HTTPException:
+        _busy.release()
+        raise
+    return StreamingResponse(_stream(payload, "demo" if config.demo_only() else mode), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/llm/status")

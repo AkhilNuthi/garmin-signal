@@ -133,7 +133,8 @@ All AI features run on one set of **read-only tools** (`backend/app/agent/tools.
 | `POST` | `/mcp-demo/` | The same tools over the **demo athlete**, with no token. |
 | `GET` | `/api/agent/token` | `{token, mcp_url, demo_mcp_url}` for Settings → AI assistants. Live only (**403** in demo mode). |
 | `POST` | `/api/agent/token/rotate` | New agent token; the old one stops working at once. |
-| `POST` | `/api/ask?mode=` | Body `{question (1–500 chars), history? (≤6 {role, text})}`. Returns `{answer, sources: [{tool, args, ok}], grounding: {checked, unsupported, verified, repaired?}, provider, model, privacy, rounds, usage, latency_ms}`. **503** when the model is off or unreachable (the detail says how to fix it), **409** while another question is being answered. |
+| `POST` | `/api/ask?mode=` | Body `{question (1–500 chars), history? (≤6 {role, text})}`. Returns `{answer, sources: [{tool, args, ok}], grounding: {checked, unsupported, verified, repaired?}, provider, model, privacy, rounds, usage, latency_ms, timings}`. `timings` splits the time into model (with Ollama's load / prompt / generate), tools and grounding. **503** when the model is off or unreachable (the detail says how to fix it), **409** while another question is being answered. |
+| `POST` | `/api/ask/stream?mode=` | Same body and errors as `/api/ask`, but replies with Server-Sent Events: `{type: "tool", tool, args}` when a lookup starts, `{type: "text", delta}` as the answer is written, `{type: "reset", reason?}` when the text so far should be discarded (it came before a tool call, or the numbers are being corrected), then `{type: "done", result}` with the same object `/api/ask` returns, or `{type: "error", detail}`. Claude answers arrive in one piece; Ollama streams. |
 | `GET` | `/api/llm/status` | `{provider, model, reachable, error, privacy ("local" \| "sent_to_anthropic" \| null), anthropic_key_source, ollama_url}`. |
 | `PUT` | `/api/llm/anthropic-key` | Body `{key}`. Checked with Anthropic (a model listing, no tokens billed) before saving; **400** if rejected. |
 | `DELETE` | `/api/llm/anthropic-key` | Removes the saved key (**204**). |
@@ -146,7 +147,7 @@ All AI features run on one set of **read-only tools** (`backend/app/agent/tools.
 - **Providers.** `ollama` (default, local) or `anthropic` (opt-in), chosen with the `llm_provider` preference or `LLM_PROVIDER`. Models come from `ollama_model` / `anthropic_model` or `LLM_MODEL`.
 - **Weekly reports** are written after the first scheduled sync each Monday, for the week before, if that week has data. The model writes from a facts JSON and is grounded against it; if it invents numbers twice, the deterministic template is stored instead (`generator: "template"`).
 - **Weather** (opt-in via the `weather_enabled` preference) syncs hourly Open-Meteo weather for the **home city**, rounded to 2 decimals, as the `weather` stream. A failure never fails a sync.
-- **`SIGNAL_DEMO_ONLY=1`** turns the app into a public showcase. Every request is served from the demo athlete; writes other than `/api/ask` return **403**, as do backups, logs, `/api/v1`, `/api/agent` and `/mcp`; and Claude is never used.
+- **`SIGNAL_DEMO_ONLY=1`** turns the app into a public showcase. Every request is served from the demo athlete; writes other than `/api/ask` and `/api/ask/stream` return **403**, as do backups, logs, `/api/v1`, `/api/agent` and `/mcp`; and Claude is never used.
 
 ## Explorer
 

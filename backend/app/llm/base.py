@@ -29,6 +29,7 @@ class Turn:
     tool_calls: list[ToolCall] = field(default_factory=list)
     stop: Stop = "done"
     usage: dict[str, int] = field(default_factory=dict)
+    timing: dict[str, float] = field(default_factory=dict)  # provider-reported ms, e.g. Ollama load/prompt/generate
 
 
 @dataclass

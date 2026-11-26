@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import requests
@@ -12,7 +14,10 @@ from ..agent.tools import Tool
 from .base import ProviderUnavailable, ToolCall, ToolResult, Turn
 
 TIMEOUT_S = 180
-NUM_CTX = 16384  # Ollama's default context is too small for tool results
+# Room for the ~5k-token tools prompt plus a few rounds of results. Smaller means less GPU memory, so an 8B model
+# fits entirely on an 8 GB card; raise it with OLLAMA_NUM_CTX if answers get cut off.
+NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "12288"))
+KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")  # stay loaded between questions (Ollama's default is 5 minutes)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
@@ -20,14 +25,22 @@ def _tool_spec(tool: Tool) -> dict[str, Any]:
     return {"type": "function", "function": {"name": tool.name, "description": tool.description, "parameters": tool.input_schema()}}
 
 
+def ollama_timing(data: dict[str, Any]) -> dict[str, float]:
+    """Ollama reports nanoseconds: model load, prompt processing and token generation."""
+    keys = {"load_ms": "load_duration", "prompt_ms": "prompt_eval_duration", "generate_ms": "eval_duration", "server_ms": "total_duration"}
+    return {name: round(data[key] / 1e6, 1) for name, key in keys.items() if isinstance(data.get(key), (int, float))}
+
+
 class OllamaSession:
     def __init__(self, provider: OllamaProvider, system: str, tools: list[Tool]):
         self.provider = provider
         self.tools = [_tool_spec(t) for t in tools]
         self.messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
+        self.on_text: Callable[[str], None] | None = None  # set by the agent to receive answer text as it is written
 
     def _chat(self) -> Turn:
-        data = self.provider.post("/api/chat", {**self.provider.base_body(0), "messages": self.messages, "tools": self.tools})
+        body = {**self.provider.base_body(0), "messages": self.messages, "tools": self.tools}
+        data = self._stream(body) if self.on_text else self.provider.post("/api/chat", body)
         message = data.get("message") or {}
         self.messages.append({k: v for k, v in message.items() if k in ("role", "content", "tool_calls")})
         calls = []
@@ -43,7 +56,19 @@ class OllamaSession:
         text = _THINK.sub("", message.get("content") or "").strip()
         usage = {"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0}
         stop = "tool_use" if calls else ("max_tokens" if data.get("done_reason") == "length" else "done")
-        return Turn(text=text, tool_calls=calls, stop=stop, usage=usage)
+        return Turn(text=text, tool_calls=calls, stop=stop, usage=usage, timing=ollama_timing(data))
+
+    def _stream(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Stream /api/chat, passing each piece of text to ``on_text``; return the same shape as a non-streamed reply."""
+        content, calls, last = [], [], {}
+        for chunk in self.provider.stream("/api/chat", {**body, "stream": True}):
+            message = chunk.get("message") or {}
+            if piece := message.get("content"):
+                content.append(piece)
+                self.on_text(piece)
+            calls += message.get("tool_calls") or []
+            last = chunk
+        return {**last, "message": {"role": "assistant", "content": "".join(content), **({"tool_calls": calls} if calls else {})}}
 
     def send_user(self, text: str) -> Turn:
         self.messages.append({"role": "user", "content": text})
@@ -74,14 +99,26 @@ class OllamaProvider:
         return self._capabilities
 
     def base_body(self, temperature: float) -> dict[str, Any]:
-        body: dict[str, Any] = {"model": self.model, "stream": False, "options": {"temperature": temperature, "num_ctx": NUM_CTX}}
+        body: dict[str, Any] = {"model": self.model, "stream": False, "keep_alive": KEEP_ALIVE,
+                                "options": {"temperature": temperature, "num_ctx": NUM_CTX}}
         if "thinking" in self.capabilities():
             body["think"] = False  # long hidden reasoning makes a local model several times slower; the tools do the work
         return body
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self._request(path, body, stream=False).json()
+
+    def stream(self, path: str, body: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        """Ollama streams one JSON object per line; the last has ``done: true`` and the timings."""
+        response = self._request(path, body, stream=True)
+        with response:
+            for line in response.iter_lines():
+                if line:
+                    yield json.loads(line)
+
+    def _request(self, path: str, body: dict[str, Any], stream: bool) -> requests.Response:
         try:
-            response = requests.post(f"{self.url}{path}", json=body, timeout=TIMEOUT_S)
+            response = requests.post(f"{self.url}{path}", json=body, timeout=TIMEOUT_S, stream=stream)
         except requests.RequestException as exc:
             raise ProviderUnavailable(f"Ollama isn't reachable at {self.url}. Start it, then run `ollama pull {self.model}`.") from exc
         if response.status_code == 404:
@@ -92,7 +129,7 @@ class OllamaProvider:
         if response.status_code >= 400:
             detail = response.text[:200]
             raise ProviderUnavailable(f"Ollama returned {response.status_code}: {detail}")
-        return response.json()
+        return response
 
     def start(self, system: str, tools: list[Tool]) -> OllamaSession:
         return OllamaSession(self, system, tools)
@@ -101,7 +138,8 @@ class OllamaProvider:
         data = self.post("/api/chat", {**self.base_body(0.3), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
         message = data.get("message") or {}
         return Turn(text=_THINK.sub("", message.get("content") or "").strip(),
-                    usage={"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0})
+                    usage={"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0},
+                    timing=ollama_timing(data))
 
     def status(self) -> dict[str, Any]:
         try:

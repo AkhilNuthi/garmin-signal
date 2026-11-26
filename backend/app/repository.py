@@ -20,7 +20,7 @@ DAILY_COLUMNS = (
     "awake_s", "hrv_ms", "hrv_weekly_avg", "hrv_balanced_low", "hrv_balanced_high", "hrv_status", "resting_hr",
     "stress", "stress_qualifier", "body_battery", "bb_high", "bb_low", "bb_charged", "bb_drained",
     "intensity_moderate", "intensity_vigorous", "intensity_goal", "calories_active", "calories_total",
-    "floors_up", "floors_goal", "respiration_avg", "spo2_avg", "vo2max",
+    "floors_up", "floors_goal", "respiration_avg", "spo2_avg", "vo2max", "sleep_start_local", "sleep_end_local",
 )
 STEP_COLUMNS = ("step_date", "steps", "step_goal", "distance_m")
 

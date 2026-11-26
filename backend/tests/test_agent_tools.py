@@ -1,12 +1,13 @@
 import json
 import statistics
 from datetime import date
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
 
 from app import demo
-from app.agent.tools import TOOLS, compact, run_tool
+from app.agent.tools import TOOLS, Metric, compact, run_tool
 
 WEEK = {"start": "2026-11-10", "end": "2026-11-16"}
 SAMPLE_ARGS = {
@@ -14,6 +15,10 @@ SAMPLE_ARGS = {
     "get_daily_series": {**WEEK, "metric": "hrv_ms"}, "summarize_metric": {**WEEK, "metric": "steps"},
     "compare_periods": {"metric": "sleep_score", "a_start": "2026-11-03", "a_end": "2026-11-09", "b_start": "2026-11-10", "b_end": "2026-11-16"},
     "tag_effect": {"tag": "tired", "metric": "hrv_ms"}, "get_day": {"day": "2026-11-10"},
+    "metric_by_period": {"start": "2026-09-01", "end": "2026-11-16", "metric": "run_km", "period": "month"},
+    "top_days": {**WEEK, "metric": "sleep_score"}, "top_activities": {"start": "2026-08-01", "end": "2026-11-16", "by": "distance_km"},
+    "correlate": {"start": "2026-08-01", "end": "2026-11-16", "x": "training_load", "y": "hrv_ms", "lag_days": 1},
+    "get_activity": {"activity_id": "missing"},
 }
 
 
@@ -76,3 +81,49 @@ def test_compact_drops_private_keys_and_truncates_lists():
     assert len(out["rows"]) == 11 and out["rows"][-1] == {"_truncated": 20}
     assert out["rows"][0]["date"] == "2026-01-21"  # ascending dated lists keep the most recent
     assert set(out["rows"][0]) == {"date", "value"}
+
+
+@pytest.mark.parametrize("metric", sorted(get_args(Metric)))
+def test_every_metric_has_a_series(frozen_today, metric):
+    out = run_tool("summarize_metric", {"start": "2026-10-01", "end": "2026-11-16", "metric": metric}, "demo")
+    assert out["n"] > 0, metric
+
+
+def test_metric_by_period_weeks_add_up_to_the_total(frozen_today):
+    rng = {"start": "2026-10-05", "end": "2026-11-15", "metric": "distance_km"}
+    weeks = run_tool("metric_by_period", {**rng, "period": "week"}, "demo")["periods"]
+    assert len(weeks) == 6 and all(w["period"] >= "2026-10-05" for w in weeks)
+    assert sum(w["total"] for w in weeks) == pytest.approx(run_tool("summarize_metric", rng, "demo")["total"], abs=0.3)
+
+
+def test_sport_filter_only_counts_that_sport(frozen_today):
+    rng = {"start": "2026-08-01", "end": "2026-11-16"}
+    runs = run_tool("summarize_metric", {**rng, "metric": "distance_km", "sport": "Run"}, "demo")["total"]
+    assert runs == run_tool("summarize_metric", {**rng, "metric": "run_km"}, "demo")["total"]
+    assert runs < run_tool("summarize_metric", {**rng, "metric": "distance_km"}, "demo")["total"]
+
+
+def test_top_activities_finds_the_longest_run(frozen_today):
+    rng = {"start": "2026-08-01", "end": "2026-11-16"}
+    longest = max(a["distance_meters"] for a in demo.dataset(frozen_today).activities
+                  if a["sport"] == "Run" and rng["start"] <= a["start_date"] <= rng["end"])
+    top = run_tool("top_activities", {**rng, "by": "distance_km", "sport": "Run", "n": 1}, "demo")["top"]
+    assert top[0]["distance_meters"] == longest and top[0]["sport"] == "Run"
+
+
+def test_correlate_a_metric_with_itself_is_one(frozen_today):
+    out = run_tool("correlate", {"start": "2026-08-01", "end": "2026-11-16", "x": "hrv_ms", "y": "hrv_ms"}, "demo")
+    assert out["r"] == 1.0 and out["strength"] == "strong" and out["n_pairs"] >= 20
+
+
+def test_get_activity_returns_one_workout(frozen_today):
+    activity = next(a for a in demo.dataset(frozen_today).activities if a["sport"] == "Run")
+    out = run_tool("get_activity", {"activity_id": str(activity["activity_id"])}, "demo")
+    assert out["activity_id"] == activity["activity_id"] and out["distance_km"] > 0
+    assert "error" in run_tool("get_activity", {"activity_id": "missing"}, "demo")
+
+
+def test_race_results_pick_the_best_time_per_distance(frozen_today):
+    out = run_tool("get_race_results", {}, "demo")
+    assert out["results"] and len(out["best_by_distance"]) == len({r["distance_meters"] for r in out["results"]})
+    assert out["results"][0]["time"].count(":") >= 1

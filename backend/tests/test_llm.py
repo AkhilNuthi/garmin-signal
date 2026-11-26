@@ -1,3 +1,4 @@
+import json
 import threading
 from types import SimpleNamespace
 
@@ -136,7 +137,7 @@ class FakeHTTP:
 def test_ollama_parses_tool_calls_and_strips_thinking(monkeypatch):
     sent = {}
 
-    def post(url, json, timeout):
+    def post(url, json, timeout, **kwargs):
         sent.update(json)
         return FakeHTTP(200, {"message": {"role": "assistant", "content": "<think>hmm</think>",
                                           "tool_calls": [{"function": {"name": "get_today", "arguments": {}}}]},
@@ -282,13 +283,13 @@ def test_calendar_gives_monday_to_sunday_weeks():
     text = agent.calendar(date(2026, 11, 17))  # a Tuesday
     assert "- last week: 2026-11-09 to 2026-11-15" in text
     assert "- the week before last week: 2026-11-02 to 2026-11-08" in text
-    assert "- last month: 2026-10-01 to 2026-10-31" in text
+    assert "- last month (October): 2026-10-01 to 2026-10-31" in text
 
 
 def test_thinking_models_run_with_thinking_off(monkeypatch):
     bodies = []
 
-    def post(url, json, timeout):
+    def post(url, json, timeout, **kwargs):
         if url.endswith("/api/show"):
             return FakeHTTP(200, {"capabilities": ["completion", "tools", "thinking"]})
         bodies.append(json)
@@ -297,3 +298,70 @@ def test_thinking_models_run_with_thinking_off(monkeypatch):
     monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
     OllamaProvider("qwen3:8b", "http://x").complete("s", "u")
     assert bodies[0]["think"] is False
+
+
+def test_ask_records_where_the_time_went(frozen_today, tmp_path, monkeypatch):
+    log = tmp_path / "ask_timings.jsonl"
+    monkeypatch.setattr(agent, "TIMINGS_FILE", log)
+    provider = FakeProvider([
+        call("compare_periods", COMPARE),
+        Turn(text="Your sleep score averaged 70.0 this week.", timing={"prompt_ms": 30.0, "generate_ms": 12.0}),
+    ])
+    result = agent.ask("How did I sleep?", "demo", provider)
+    t = result["timings"]
+    assert t["model_calls"] == 2 and t["tool_calls"] == 1 and t["prompt_ms"] == 30.0 and t["generate_ms"] == 12.0
+    assert t["total_ms"] >= t["model_ms"] + t["tool_ms"]
+    entry = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    assert entry["question"] == "How did I sleep?" and [s["step"] for s in entry["timeline"]] == ["model", "tool", "model", "grounding"]
+
+
+def _events(response):
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+def test_ask_stream_sends_tool_events_then_the_result(client, frozen_today, monkeypatch):
+    provider = FakeProvider([call("summarize_metric", {"metric": "steps", "start": "2026-11-10", "end": "2026-11-16"}),
+                             Turn(text="You took 7 days of steps.")])
+    monkeypatch.setattr(routes_ask, "get_provider", lambda: provider)
+    response = client.post("/api/ask/stream?mode=demo", json={"question": "Steps this week?"})
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
+    events = _events(response)
+    assert events[0] == {"type": "tool", "tool": "summarize_metric", "args": {"metric": "steps", "start": "2026-11-10", "end": "2026-11-16"}}
+    assert events[-1]["type"] == "done" and events[-1]["result"]["grounding"]["verified"]
+    assert routes_ask._busy.acquire(blocking=False)  # the lock was released when the stream ended
+    routes_ask._busy.release()
+
+
+def test_ask_stream_fails_fast_with_a_status_code(client, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "off")
+    assert client.post("/api/ask/stream", json={"question": "hi"}).status_code == 503
+    assert routes_ask._busy.acquire(blocking=False)
+    routes_ask._busy.release()
+
+
+def test_ollama_streams_text_and_tool_calls(monkeypatch):
+    chunks = [{"message": {"content": "You "}}, {"message": {"content": "slept"}},
+              {"message": {"tool_calls": [{"function": {"name": "get_day", "arguments": {"day": "2026-11-16"}}}]}},
+              {"done": True, "eval_count": 3, "prompt_eval_count": 50, "eval_duration": 2_000_000}]
+
+    class Streamed:
+        status_code = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def iter_lines(self):
+            return [json.dumps(c).encode() for c in chunks]
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", lambda url, json, timeout, **kw: Streamed())
+    provider = OllamaProvider("qwen3:8b", "http://ollama")
+    provider._capabilities = []
+    session = provider.start("system", [])
+    pieces = []
+    session.on_text = pieces.append
+    turn = session.send_user("hi")
+    assert pieces == ["You ", "slept"] and turn.stop == "tool_use" and turn.tool_calls[0].args == {"day": "2026-11-16"}
+    assert turn.usage == {"input_tokens": 50, "output_tokens": 3} and turn.timing["generate_ms"] == 2.0

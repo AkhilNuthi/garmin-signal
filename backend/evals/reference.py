@@ -91,3 +91,27 @@ def great_sleep_mood():
 def lifetime_steps():
     src = _src()
     return [journey_view(src.step_days(), src.daily(), src.preferences(), today=TODAY, home=None)["totals"]["steps"]]
+
+
+def deep_sleep_last_week(): return [_stat("deep_sleep_hours", LAST_MONDAY, LAST_SUNDAY)]
+def run_pace_month(): return [summarize(_src(), "pace_s_per_km", date(2026, 11, 1), TODAY, "Run")["mean"]]
+def longest_run_90(): return [round(max(a["distance_meters"] for a in _runs(TODAY - timedelta(days=89), TODAY)) / 1000, 1)]
+def best_sleep_30(): return [_stat("sleep_score", TODAY - timedelta(days=29), TODAY, "max")]
+def vo2max_october(): return [_stat("vo2max", date(2026, 10, 1), date(2026, 10, 31))]
+
+
+def run_km_weeks_october():
+    from app.agent.tools import TOOLS
+
+    out = TOOLS["metric_by_period"].fn(_src(), TODAY, "run_km", date(2026, 10, 1), date(2026, 10, 31), None, "week")
+    return [p["total"] for p in out["periods"] if p.get("total")]
+
+
+def best_5k():
+    return [min(r["time_seconds"] for r in _src().results() if r["distance_meters"] == 5000)]
+
+
+def load_hrv_corr():
+    from app.agent.tools import TOOLS
+
+    return [TOOLS["correlate"].fn(_src(), TODAY, TODAY - timedelta(days=89), TODAY, "training_load", "hrv_ms", 1, None)["r"]]
