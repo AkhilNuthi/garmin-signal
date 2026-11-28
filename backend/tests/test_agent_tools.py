@@ -18,7 +18,7 @@ SAMPLE_ARGS = {
     "metric_by_period": {"start": "2026-09-01", "end": "2026-11-16", "metric": "run_km", "period": "month"},
     "top_days": {**WEEK, "metric": "sleep_score"}, "top_activities": {"start": "2026-08-01", "end": "2026-11-16", "by": "distance_km"},
     "correlate": {"start": "2026-08-01", "end": "2026-11-16", "x": "training_load", "y": "hrv_ms", "lag_days": 1},
-    "get_activity": {"activity_id": "missing"},
+    "get_activity": {"activity_id": "missing"}, "convert": {"value": 10, "from_unit": "km", "to_unit": "mi"},
 }
 
 
@@ -86,7 +86,15 @@ def test_compact_drops_private_keys_and_truncates_lists():
 @pytest.mark.parametrize("metric", sorted(get_args(Metric)))
 def test_every_metric_has_a_series(frozen_today, metric):
     out = run_tool("summarize_metric", {"start": "2026-10-01", "end": "2026-11-16", "metric": metric}, "demo")
-    assert out["n"] > 0, metric
+    assert out.get("n", out.get("days")) > 0, metric
+
+
+@pytest.mark.parametrize("args,sport", [({"metric": "run_km"}, "Run"), ({"metric": "activity_count", "sport": "Football"}, "Football"),
+                                        ({"metric": "training_load"}, None)])
+def test_workout_summaries_count_sessions_not_days(frozen_today, args, sport):
+    acts = [a for a in demo.dataset(frozen_today).activities if "2026-09-01" <= a["start_date"] <= "2026-09-30" and sport in (None, a["sport"])]
+    out = run_tool("summarize_metric", {**args, "window": "2026-09"}, "demo")
+    assert out["workouts"] == len(acts) and out["days"] == 30 and "n" not in out
 
 
 def test_metric_by_period_weeks_add_up_to_the_total(frozen_today):
@@ -127,3 +135,52 @@ def test_race_results_pick_the_best_time_per_distance(frozen_today):
     out = run_tool("get_race_results", {}, "demo")
     assert out["results"] and len(out["best_by_distance"]) == len({r["distance_meters"] for r in out["results"]})
     assert out["results"][0]["time"].count(":") >= 1
+
+
+@pytest.mark.parametrize("window,expected", [
+    ("last_week", ("2026-11-09", "2026-11-15")), ("week_before_last", ("2026-11-02", "2026-11-08")),
+    ("this_month", ("2026-11-01", "2026-11-17")), ("last_month", ("2026-10-01", "2026-10-31")),
+    ("last_90_days", ("2026-08-20", "2026-11-17")), ("Last 14 days", ("2026-11-04", "2026-11-17")),
+    ("2026-09", ("2026-09-01", "2026-09-30")), ("2026-11", ("2026-11-01", "2026-11-17")), ("yesterday", ("2026-11-16", "2026-11-16")),
+])
+def test_named_windows_resolve_to_exact_dates(frozen_today, window, expected):
+    from app.agent.tools import resolve_window
+
+    assert tuple(d.isoformat() for d in resolve_window(window, frozen_today)) == expected
+
+
+def test_window_argument_matches_explicit_dates(frozen_today):
+    by_name = run_tool("summarize_metric", {"metric": "steps", "window": "2026-09"}, "demo")
+    by_dates = run_tool("summarize_metric", {"metric": "steps", "start": "2026-09-01", "end": "2026-09-30"}, "demo")
+    assert by_name == by_dates and by_name["start"] == "2026-09-01"
+    compared = run_tool("compare_periods", {"metric": "sleep_score", "a_window": "week_before_last", "b_window": "last_week"}, "demo")
+    assert compared == run_tool("compare_periods", SAMPLE_ARGS["compare_periods"] | {"a_start": "2026-11-02", "a_end": "2026-11-08",
+                                                                                      "b_start": "2026-11-09", "b_end": "2026-11-15"}, "demo")
+
+
+@pytest.mark.parametrize("args", [{"metric": "steps"}, {"metric": "steps", "window": "next_week"}, {"metric": "steps", "window": "2027-01"},
+                                  {"metric": "steps", "window": "2026-13"}])
+def test_bad_or_missing_windows_are_rejected(frozen_today, args):
+    with pytest.raises(ValidationError):
+        run_tool("summarize_metric", args, "demo")
+
+
+def test_convert_units(frozen_today):
+    assert run_tool("convert", {"value": 27.4, "from_unit": "km", "to_unit": "mi"}, "demo")["value"] == 17.03
+    assert run_tool("convert", {"value": 1.4, "from_unit": "h", "to_unit": "min"}, "demo")["value"] == 84
+    pace = run_tool("convert", {"value": 323.6, "from_unit": "s_per_km", "to_unit": "s_per_mi"}, "demo")
+    assert pace["value"] == 520.78 and pace["clock"] == "8:41 /mi"
+    assert "error" in run_tool("convert", {"value": 5, "from_unit": "km", "to_unit": "h"}, "demo")
+
+
+def test_common_argument_slips_are_understood(frozen_today):
+    # a_metric/b_metric by analogy with a_window, as qwen3:8b sends them
+    compared = run_tool("compare_periods", {"a_window": "2026-09", "b_window": "2026-10", "a_metric": "sleep_hours", "b_metric": "sleep_hours"}, "demo")
+    assert compared["a"]["start"] == "2026-09-01" and compared["b"]["end"] == "2026-10-31"
+    # a stray "day" on a range tool means that one day, even next to a wider window
+    one = run_tool("get_daily_series", {"metric": "sleep_score", "window": "last_30_days", "day": "2026-10-31"}, "demo")
+    assert [v["date"] for v in one["values"]] == ["2026-10-31"]
+    assert run_tool("summarize_metric", {"metric": "steps", "window": "2026-11-11"}, "demo")["n"] == 1
+    pace = run_tool("convert", {"value": 327.27, "from_unit": "s_per_km", "to_unit": "min_per_mile"}, "demo")
+    assert pace["unit"] == "min_per_mi" and pace["clock"] == "8:47 /mi"
+    assert run_tool("convert", {"value": 10, "from_unit": "kilometres", "to_unit": "miles"}, "demo")["value"] == 6.21

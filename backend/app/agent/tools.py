@@ -8,6 +8,7 @@ and never return coordinates. Tools that aggregate (``summarize_metric``, ``comp
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -86,6 +87,20 @@ ACTIVITY_FIELDS = (
 )
 _PRIVATE_KEYS = {"raw", "raw_json", "methodology", "outline", "outlines"}
 
+Unit = Literal["km", "mi", "m", "s", "min", "h", "s_per_km", "s_per_mi", "min_per_km", "min_per_mi", "kg", "lb"]
+_UNIT_ALIASES = {"mile": "mi", "miles": "mi", "kilometre": "km", "kilometres": "km", "kilometer": "km", "kilometers": "km",
+                 "metres": "m", "meters": "m", "seconds": "s", "sec": "s", "minutes": "min", "mins": "min", "hours": "h", "hr": "h",
+                 "hrs": "h", "min_per_mile": "min_per_mi", "s_per_mile": "s_per_mi", "sec_per_mile": "s_per_mi",
+                 "pace_per_mile": "min_per_mi", "pace_per_km": "min_per_km", "sec_per_km": "s_per_km", "lbs": "lb", "pounds": "lb"}
+# unit -> (kind, size in the kind's base unit: metres, seconds, seconds per metre, kilograms)
+_UNITS: dict[str, tuple[str, float]] = {
+    "km": ("distance", 1000), "mi": ("distance", 1609.344), "m": ("distance", 1),
+    "s": ("time", 1), "min": ("time", 60), "h": ("time", 3600),
+    "s_per_km": ("pace", 1 / 1000), "s_per_mi": ("pace", 1 / 1609.344),
+    "min_per_km": ("pace", 60 / 1000), "min_per_mi": ("pace", 60 / 1609.344),
+    "kg": ("mass", 1), "lb": ("mass", 0.45359237),
+}
+
 
 class Args(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -104,12 +119,34 @@ class TrainingArgs(Args):
     sport: str | None = Field(None, description="Optional sport filter, e.g. Run, Ride, Walk")
 
 
+WINDOW_HELP = ("Preferred over start/end: name the window and the dates are worked out exactly. One of today, yesterday, "
+               "this_week, last_week, week_before_last, this_month, last_month, last_N_days (e.g. last_14_days, last_90_days), "
+               "a calendar month as YYYY-MM (e.g. 2026-09 for September 2026), or one day as YYYY-MM-DD")
+_WINDOW_ONLY = {"window", "a_window", "b_window"}  # resolved into dates; never passed to the tool function
+
+
 class RangeArgs(Args):
-    start: date = Field(description="First day, YYYY-MM-DD")
-    end: date = Field(description="Last day (inclusive), YYYY-MM-DD")
+    window: str | None = Field(None, description=WINDOW_HELP)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_day(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "day" in data and "day" not in cls.model_fields:  # "day": X means a one-day window
+            data = dict(data)
+            day = data.pop("day")
+            if not (data.get("window") or data.get("start")) or (data.get("window") or "").startswith("last_"):
+                data["window"] = str(day)
+        return data
+
+    start: date | None = Field(None, description="First day, YYYY-MM-DD (or use window)")
+    end: date | None = Field(None, description="Last day (inclusive), YYYY-MM-DD (or use window)")
 
     @model_validator(mode="after")
     def _window(self):
+        if self.window:
+            self.start, self.end = resolve_window(self.window, clock.today())
+        if self.start is None or self.end is None:
+            raise ValueError("give window, or both start and end")
         _check_window(self.start, self.end)
         return self
 
@@ -163,13 +200,30 @@ class ActivityArgs(Args):
 class CompareArgs(Args):
     metric: Metric = Field(description=METRIC_REF)
     sport: str | None = Field(None, description=SPORT_HELP)
-    a_start: date
-    a_end: date
-    b_start: date
-    b_end: date
+    a_window: str | None = Field(None, description="Period A by name. " + WINDOW_HELP)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_metric(cls, data: Any) -> Any:
+        """Both periods share one metric; models sometimes send a_metric/b_metric by analogy with a_window."""
+        if isinstance(data, dict) and "metric" not in data and data.get("a_metric") and data.get("a_metric") == data.get("b_metric"):
+            data = {k: v for k, v in data.items() if k not in ("a_metric", "b_metric")} | {"metric": data["a_metric"]}
+        return data
+
+    b_window: str | None = Field(None, description="Period B by name, same names as a_window")
+    a_start: date | None = None
+    a_end: date | None = None
+    b_start: date | None = None
+    b_end: date | None = None
 
     @model_validator(mode="after")
     def _windows(self):
+        if self.a_window:
+            self.a_start, self.a_end = resolve_window(self.a_window, clock.today())
+        if self.b_window:
+            self.b_start, self.b_end = resolve_window(self.b_window, clock.today())
+        if None in (self.a_start, self.a_end, self.b_start, self.b_end):
+            raise ValueError("give a_window and b_window, or all four of a_start, a_end, b_start, b_end")
         _check_window(self.a_start, self.a_end)
         _check_window(self.b_start, self.b_end)
         return self
@@ -184,6 +238,49 @@ class TagEffectArgs(Args):
     metric: Metric = Field(description=METRIC_REF)
     lag_days: int = Field(1, ge=0, le=3, description="Compare the metric this many days after a tagged day (1 = the next day)")
     days: int = Field(180, ge=28, le=730, description="How far back to look")
+
+
+class ConvertArgs(Args):
+    value: float = Field(description="The number exactly as a tool returned it")
+    from_unit: Unit = Field(description="Its unit: km, mi, m, s, min, h, pace s_per_km / s_per_mi / min_per_km / min_per_mi, kg, lb")
+    to_unit: Unit = Field(description="The unit the question asks for, of the same kind")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _aliases(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            data = {k: _UNIT_ALIASES.get(str(v).strip().lower(), v) if k in ("from_unit", "to_unit") else v for k, v in data.items()}
+        return data
+
+
+def resolve_window(name: str, today: date) -> tuple[date, date]:
+    """Exact first and last day for a window name (see WINDOW_HELP). A month that's still running ends today."""
+    name = name.strip().lower().replace(" ", "_")
+    monday = today - timedelta(days=today.weekday())
+    first = today.replace(day=1)
+    fixed = {
+        "today": (today, today), "yesterday": (today - timedelta(days=1),) * 2, "this_week": (monday, today),
+        "last_week": (monday - timedelta(days=7), monday - timedelta(days=1)),
+        "week_before_last": (monday - timedelta(days=14), monday - timedelta(days=8)),
+        "this_month": (first, today),
+        "last_month": ((first - timedelta(days=1)).replace(day=1), first - timedelta(days=1)),
+    }
+    if name in fixed:
+        return fixed[name]
+    if m := re.fullmatch(r"last_(\d+)_days?", name):
+        return today - timedelta(days=int(m.group(1)) - 1), today
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", name):
+        day = date.fromisoformat(name)
+        return day, day
+    if m := re.fullmatch(r"(\d{4})-(\d{2})", name):
+        year, month = int(m.group(1)), int(m.group(2))
+        if not 1 <= month <= 12:
+            raise ValueError(f"unknown month {name}")
+        start = date(year, month, 1)
+        if start > today:
+            raise ValueError("that month hasn't started yet")
+        return start, min(date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1), today)
+    raise ValueError(f"unknown window {name!r}. {WINDOW_HELP}")
 
 
 def _check_window(start: date, end: date) -> None:
@@ -277,6 +374,11 @@ def summarize(source: DataSource, metric: str, start: date, end: date, sport: st
     rows = series(source, metric, start, end, sport)
     values = [r["value"] for r in rows]
     out: dict[str, Any] = {"metric": metric, "start": start.isoformat(), "end": end.isoformat(), "n": len(values)}
+    if metric in _ACTIVITY_METRICS:
+        # "How many runs?" must come from sessions, not days: summed metrics have a row for every day, rest days included
+        kind = sport or ("Run" if metric == "run_km" else None)
+        sessions = [a for a in source.activities(start.isoformat(), end.isoformat()) if not kind or a["sport"].lower() == kind.lower()]
+        out = {"metric": metric, "start": out["start"], "end": out["end"], "workouts": len(sessions), "days": out["n"]}
     if sport:
         out["sport"] = sport
     if values:
@@ -411,7 +513,7 @@ def _metric_by_period(source: DataSource, today: date, metric: str, start: date,
         rows = groups[key]
         first, last = date.fromisoformat(rows[0]["date"]), date.fromisoformat(rows[-1]["date"])
         out.append({"period": key, **{k: v for k, v in summarize(source, metric, first, last, sport).items()
-                                      if k in ("n", "total", "mean", "min", "max", "mean_clock", "min_clock", "max_clock")}})
+                                      if k in ("n", "workouts", "days", "total", "mean", "min", "max", "mean_clock", "min_clock", "max_clock")}})
     return {"metric": metric, "period": period, "sport": sport, "periods": out,
             "note": "Weeks are labelled by their Monday. The first and last periods may be partial."}
 
@@ -581,6 +683,18 @@ def _get_weekly_report(source: DataSource, today: date, week_start: date | None)
     return weekly.build(source, start, None)
 
 
+def _convert(source: DataSource, today: date, value: float, from_unit: str, to_unit: str) -> dict[str, Any]:
+    (kind_a, size_a), (kind_b, size_b) = _UNITS[from_unit], _UNITS[to_unit]
+    if kind_a != kind_b:
+        return {"error": f"Can't convert {kind_a} ({from_unit}) to {kind_b} ({to_unit})."}
+    result = value * size_a / size_b
+    out: dict[str, Any] = {"value": round(result, 2), "unit": to_unit, "from": {"value": value, "unit": from_unit}}
+    if to_unit in ("s", "s_per_km", "s_per_mi", "min_per_km", "min_per_mi"):  # paces and short durations read as m:ss
+        seconds = round(result * (60 if to_unit.startswith("min") else 1))
+        out["clock"] = f"{seconds // 60}:{seconds % 60:02d}" + (" /km" if to_unit.endswith("km") else " /mi" if to_unit.endswith("mi") else "")
+    return out
+
+
 def _get_forecasts(source: DataSource, today: date) -> dict[str, Any]:
     if source.readonly:  # the demo athlete has no forecasts
         return {"items": []}
@@ -632,6 +746,9 @@ _TOOL_LIST = [
          "HRV and resting HR vs their 60-day normal, steps, journal mood and tags, plus the written summary.", WeekArgs, _get_weekly_report),
     Tool("get_forecasts", "Model forecasts from Signal ML (tomorrow's HRV and resting HR, step milestones), when switched on.",
          NoArgs, _get_forecasts),
+    Tool("convert", "Convert a number another tool returned into the unit the question asks for: km/mi/m, s/min/h, pace "
+         "s_per_km/s_per_mi, kg/lb. Use it whenever the question names a unit the tools don't give (miles, minutes per mile, "
+         "minutes instead of hours); quote its value, or clock for paces.", ConvertArgs, _convert),
 ]
 TOOLS: dict[str, Tool] = {t.name: t for t in _TOOL_LIST}
 
@@ -649,7 +766,7 @@ def run_tool(name: str, raw_args: dict[str, Any] | None, mode: str) -> dict[str,
     tool = TOOLS[name]
     args = tool.args.model_validate(raw_args or {})
     today = clock.today()
-    result = tool.fn(get_source(mode, today), today, **{k: getattr(args, k) for k in type(args).model_fields})
+    result = tool.fn(get_source(mode, today), today, **{k: getattr(args, k) for k in type(args).model_fields if k not in _WINDOW_ONLY})
     out = compact(result)
     json.dumps(out)  # fail loudly here rather than in a transport
     return out
