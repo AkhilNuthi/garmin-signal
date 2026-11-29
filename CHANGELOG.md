@@ -4,9 +4,16 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
 AI features that stay on your computer by default, plus weather context.
 
 ### Added
+
+- **Eval harness v2:** 307 questions (39 golden, 68 edge cases, 200 generated) with computed reference answers, a hashed dev/heldout split, `forbid` checks, repeats, an optional LLM judge and baseline diffs. First full run: 88.6% correct, 98.7% grounded.
+- **Named date windows and a unit conversion tool** for the agent.
+- **Static demo** of the synthetic athlete, published to GitLab Pages from `main`.
+- MIT license, security policy and bug report template.
 
 - **Answers appear as they're written** on the Ask page (`POST /api/ask/stream`, Server-Sent Events), with "Looking up …" while tools run. The verified badge appears once every number is checked; if a number fails the check, the corrected answer replaces the streamed one.
 
