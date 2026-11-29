@@ -9,6 +9,8 @@ import { useTheme } from './providers/ThemeProvider.jsx'
 import { useToast } from './providers/ToastProvider.jsx'
 import { NAV_ITEMS } from './routes.jsx'
 import { UpdateBanner } from './UpdateBanner.jsx'
+import { StaticDemoBanner } from './StaticDemoBanner.jsx'
+import { STATIC_DEMO } from '../api/demo.js'
 import styles from './Layout.module.css'
 
 const THEME_CYCLE = { light: 'dark', dark: 'system', system: 'light' }
@@ -139,6 +141,7 @@ function DemoBanner() {
   const { isDemo, setMode } = useMode()
   const settings = useSettings()
   const navigate = useNavigate()
+  if (STATIC_DEMO) return <StaticDemoBanner />
   if (!isDemo) return null
   const configured = settings.data?.live_configured
   return (

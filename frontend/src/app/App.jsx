@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { STATIC_DEMO } from '../api/demo.js'
 import { AuthGate } from './AuthGate.jsx'
 import { Layout } from './Layout.jsx'
 import { WelcomePage } from './routes.jsx'
@@ -8,6 +9,9 @@ import { NAV_ITEMS } from './routes.jsx'
 import { ModeProvider } from './providers/ModeProvider.jsx'
 import { ThemeProvider } from './providers/ThemeProvider.jsx'
 import { ToastProvider } from './providers/ToastProvider.jsx'
+
+// GitLab Pages has no SPA fallback, so the static demo keeps the route in the URL hash.
+const Router = STATIC_DEMO ? HashRouter : BrowserRouter
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,7 +26,7 @@ export function App() {
         <AuthGate>
           <ModeProvider>
             <ToastProvider>
-              <BrowserRouter>
+              <Router>
                 <Routes>
                   <Route path="/welcome" element={<Suspense fallback={null}><WelcomePage /></Suspense>} />
                   <Route element={<Layout />}>
@@ -31,7 +35,7 @@ export function App() {
                     <Route path="*" element={<Navigate to="/today" replace />} />
                   </Route>
                 </Routes>
-              </BrowserRouter>
+              </Router>
             </ToastProvider>
           </ModeProvider>
         </AuthGate>

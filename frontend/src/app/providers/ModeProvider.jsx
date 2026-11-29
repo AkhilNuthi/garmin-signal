@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
 import { useQuery } from '@tanstack/react-query'
 import { request } from '../../api/client.js'
 import { readPref, writePref } from '../../lib/storage.js'
+import { STATIC_DEMO, demoBlocked } from '../../api/demo.js'
 
 const STORAGE_KEY = 'signal.mode'
 const ModeContext = createContext(null)
@@ -17,7 +18,7 @@ function storedMode() {
  * configured and synced data exists.
  */
 export function ModeProvider({ children }) {
-  const [chosen, setChosen] = useState(storedMode)
+  const [chosen, setChosen] = useState(() => (STATIC_DEMO ? 'demo' : storedMode()))
   const settings = useQuery({
     queryKey: ['settings'],
     queryFn: ({ signal }) => request('/api/settings', { signal }),
@@ -30,6 +31,7 @@ export function ModeProvider({ children }) {
   const mode = chosen ?? derived
 
   const setMode = useCallback(next => {
+    if (STATIC_DEMO && next !== 'demo') return demoBlocked()
     setChosen(next)
     writePref(STORAGE_KEY, next)
   }, [])
