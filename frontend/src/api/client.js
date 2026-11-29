@@ -1,4 +1,5 @@
 // @ts-check
+import { DEMO_NOTICE, STATIC_DEMO, demoBlocked, demoGet } from './demo.js'
 
 /** Fired on window when any request is refused for lack of a session (see AuthGate). */
 export const AUTH_REQUIRED_EVENT = 'signal:auth-required'
@@ -27,6 +28,7 @@ function detailMessage(detail) {
  * @param {{ method?: string, body?: unknown, signal?: AbortSignal, params?: Record<string, string|number|null|undefined> }} [options]
  */
 export async function request(path, { method = 'GET', body, signal, params } = {}) {
+  if (STATIC_DEMO) return staticRequest(path, method, params, signal)
   const query = params
     ? new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString()
     : ''
@@ -54,6 +56,7 @@ export async function request(path, { method = 'GET', body, signal, params } = {
  * @param {{ body?: unknown, signal?: AbortSignal, params?: Record<string, string|number|null|undefined>, onEvent: (event: any) => void }} options
  */
 export async function stream(path, { body, signal, params, onEvent }) {
+  if (STATIC_DEMO) return staticRequest(path, 'POST', params, signal)
   const query = params
     ? new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString()
     : ''
@@ -80,4 +83,14 @@ export async function stream(path, { body, signal, params, onEvent }) {
       if (data) onEvent(JSON.parse(data))
     }
   }
+}
+
+async function staticRequest(path, method, params, signal) {
+  if (method !== 'GET') {
+    demoBlocked()
+    throw new ApiError(DEMO_NOTICE, 403, null)
+  }
+  const data = await demoGet(path, params ?? {}, signal)
+  if (data === null) throw new ApiError('Not part of the demo snapshot.', 404, null)
+  return data
 }

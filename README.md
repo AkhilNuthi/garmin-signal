@@ -8,6 +8,8 @@
 
 ## Install
 
+**Requirements:** Windows 10/11, macOS or Linux, about 4 GB of free memory and 2 GB of disk (plus about 5 GB if you add the local AI model).
+
 You need [Docker Desktop](https://www.docker.com/products/docker-desktop/), which is free. Install it, start it once, then paste one line:
 
 **Windows**: open PowerShell and run
@@ -112,6 +114,12 @@ To delete your data as well, add `-DeleteData` (Windows, after the closing `)` o
 
 **Something isn't working.**
 Open an issue on [GitLab](https://gitlab.com/nuthi.bng43/garmin_dashboard/-/issues). Tell us what you did, what happened, and your Signal version (shown at the bottom of **Settings**). Never include your Garmin key.
+
+## License
+
+Signal is free and open source under the [MIT License](LICENSE). It is an independent project, not affiliated with or endorsed by Garmin. Garmin and Garmin Connect are trademarks of Garmin Ltd.
+
+Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ---
 

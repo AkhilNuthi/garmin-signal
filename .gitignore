@@ -33,3 +33,4 @@ backend/logs/
 
 # Built frontend copied into the API for single-process runs
 backend/app/static/
+frontend/public/demo-data/
