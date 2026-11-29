@@ -31,23 +31,27 @@ GAVE_UP = "I couldn't finish working that out. Try a narrower question, for exam
 
 
 def calendar(today: date) -> str:
-    """Exact date ranges for common phrases, so the model never has to work out weeks itself."""
+    """Exact date ranges for common phrases, with the tools' window name for each, so the model never works out dates."""
     monday = today - timedelta(days=today.weekday())
     first = today.replace(day=1)
     last_month_end = first - timedelta(days=1)
     rows = [
-        ("this week", monday, today),
-        ("last week", monday - timedelta(days=7), monday - timedelta(days=1)),
-        ("the week before last week", monday - timedelta(days=14), monday - timedelta(days=8)),
-        ("yesterday", today - timedelta(days=1), today - timedelta(days=1)),
-        *((f"last {n} days", today - timedelta(days=n - 1), today) for n in (3, 4, 5, 7, 10, 14, 28, 30, 60, 90)),
-        ("last 2 weeks", today - timedelta(days=13), today),
-        ("last 4 weeks", today - timedelta(days=27), today),
-        (f"this month ({first:%B})", first, today),
-        (f"last month ({last_month_end:%B})", last_month_end.replace(day=1), last_month_end),
+        ("this week", monday, today, "this_week"),
+        ("last week", monday - timedelta(days=7), monday - timedelta(days=1), "last_week"),
+        ("the week before last week", monday - timedelta(days=14), monday - timedelta(days=8), "week_before_last"),
+        ("yesterday", today - timedelta(days=1), today - timedelta(days=1), "yesterday"),
+        *((f"last {n} days", today - timedelta(days=n - 1), today, f"last_{n}_days") for n in (3, 4, 5, 7, 10, 14, 28, 30, 60, 90)),
+        ("last 2 weeks", today - timedelta(days=13), today, "last_14_days"),
+        ("last 4 weeks", today - timedelta(days=27), today, "last_28_days"),
+        (f"this month ({first:%B})", first, today, "this_month"),
+        (f"last month ({last_month_end:%B})", last_month_end.replace(day=1), last_month_end, "last_month"),
     ]
-    lines = [f"- {name}: {a.isoformat()} to {b.isoformat()}" for name, a, b in rows]
-    lines += [f"- {'last ' if i else 'today, '}{d:%A}: {d.isoformat()}" for i, d in ((i, today - timedelta(days=i)) for i in range(7))]
+    month_end = last_month_end
+    for _ in range(5):  # the five calendar months before last month, by name
+        month_end = month_end.replace(day=1) - timedelta(days=1)
+        rows.append((f"{month_end:%B %Y}", month_end.replace(day=1), month_end, f"{month_end:%Y-%m}"))
+    lines = [f"- {name}: {a.isoformat()} to {b.isoformat()} (window={w})" for name, a, b, w in rows]
+    lines += [f"- {'last ' if i else 'today, '}{d:%A}: {d.isoformat()} (window={d.isoformat()})" for i, d in ((i, today - timedelta(days=i)) for i in range(7))]
     lines.append(f"- last night: overnight values (sleep, HRV) are stored under the morning's date, so last night is {today.isoformat()}")
     return "\n".join(lines)
 
@@ -55,7 +59,8 @@ def calendar(today: date) -> str:
 def _question_message(question: str, mode: str, today: date, history: list[dict[str, str]]) -> str:
     who = "the demo athlete (synthetic data)" if mode == "demo" else "the person's own synced data"
     lines = [f"Today is {today:%A} {today.isoformat()}. The data is {who}.",
-             "Use these exact date ranges when the question uses these phrases (weeks run Monday to Sunday):", calendar(today)]
+             "Date ranges for common phrases (weeks run Monday to Sunday). For tools that take a range, pass the window name "
+             "shown in brackets instead of start/end:", calendar(today)]
     if history:
         lines.append("Earlier in this conversation:")
         lines += [f"{'Q' if h['role'] == 'user' else 'A'}: {h['text']}" for h in history[-6:]]

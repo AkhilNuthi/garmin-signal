@@ -23,7 +23,8 @@ def test_demo_server_initializes_and_lists_every_tool(client, frozen_today):
     assert {t["name"] for t in tools} == set(TOOLS)
     assert all(t["annotations"]["readOnlyHint"] for t in tools)
     summarize = next(t for t in tools if t["name"] == "summarize_metric")
-    assert summarize["inputSchema"]["required"] == ["start", "end", "metric"]
+    assert summarize["inputSchema"]["required"] == ["metric"]  # window, or start and end
+    assert {"window", "start", "end"} <= set(summarize["inputSchema"]["properties"])
 
 
 def test_demo_tool_call_returns_data(client, frozen_today):

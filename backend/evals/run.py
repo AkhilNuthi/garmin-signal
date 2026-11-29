@@ -1,13 +1,18 @@
 """Run the Ask Signal evals against a model.
 
-    python -m evals.run --provider ollama --model qwen3:8b
-    python -m evals.run --provider anthropic --model claude-haiku-5-5 --limit 10   # needs ANTHROPIC_API_KEY
+    python -m evals.run --provider ollama --model qwen3:8b                         # every item (~300)
+    python -m evals.run --provider ollama --model qwen3:8b --sample 25 --seed 1    # quick random slice
+    python -m evals.run --provider ollama --model qwen3:8b --split heldout         # report-only items
+    python -m evals.run --provider ollama --model qwen3:8b --tag safety --judge ollama:qwen3:8b
+    python -m evals.run --provider anthropic --model claude-haiku-5-5 --baseline evals/results/old.json
 
 Every question is asked about the demo athlete with "today" frozen at evals.reference.TODAY.
 Scores per item:
-  tool_selection  one of the expected tools was called (unanswerable items: always counted)
-  correct         a reference value appears in the answer (1% or 0.15 tolerance); unanswerable items must
-                  say the data isn't available and quote no numbers
+  tool_selection  one of the expected tools was called (items without expected tools: always counted)
+  correct         depends on the item's ``check``: value (a reference value appears, 1% or 0.15 tolerance),
+                  all_of (one value from every reference group), no_data (says it isn't available, quotes no numbers),
+                  no_numbers, pattern (``pattern`` regex matches) or judge (the LLM judge passes it; skipped without --judge).
+                  An optional ``pattern`` must also match, and no ``forbid`` value may appear.
   grounded        every number in the answer is backed by tool output (Signal's own grounding check)
 Writes evals/results/<provider>-<model>-<date>.json and prints a markdown summary.
 """
@@ -15,7 +20,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
+import random
 import re
 import statistics
 import sys
@@ -32,24 +39,59 @@ from app.llm.anthropic_provider import AnthropicProvider  # noqa: E402
 from app.llm.grounding import numbers_in_text  # noqa: E402
 from app.llm.ollama_provider import OllamaProvider  # noqa: E402
 
-from . import reference  # noqa: E402
+from . import generate, judge, reference  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+FILES = ("golden.jsonl", "edge.jsonl", "generated.jsonl")
+CHECKS = {"value", "all_of", "no_data", "no_numbers", "pattern", "judge"}
+# Shorthand for expected_tools: any tool that can honestly answer that shape of question.
+TOOLSETS = {
+    "@day": ["get_day", "get_daily_series", "summarize_metric", "get_today", "get_recovery", "top_days"],
+    "@agg": ["summarize_metric", "get_daily_series", "metric_by_period", "compare_periods", "get_recovery", "get_weekly_report", "top_days"],
+    "@act": ["list_activities", "summarize_metric", "metric_by_period", "top_activities", "get_training", "get_daily_series",
+             "get_weekly_report", "get_day"],
+}
 NO_DATA = re.compile(r"\b(no data|not (?:available|tracked|recorded|something)|doesn'?t (?:have|track|record|include)|don'?t have|"
                      r"(?:does|do) not (?:have|track|record|include)|no access|not have access|isn'?t (?:available|tracked|recorded)|can'?t (?:see|find|answer|tell)|no (?:information|record|records)|not in)\b",
                      re.IGNORECASE)
+_EXEMPT = re.compile(r"(?<![\w.,:-])(100|[012])(?:\.0+)?(?![\w.,:%-]|\.\d)")
+_HOURS_MINUTES = re.compile(r"(\d+)\s*(?:h|hrs?|hours?)\s*(?:and\s*)?(\d+)\s*(?:m|mins?|minutes?)\b", re.IGNORECASE)
 # Approximate USD per million tokens: (input, output). Cache reads are billed at ~5% of input, writes at 125%.
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
 
 
-def load_items(limit: int | None) -> list[dict]:
-    items = [json.loads(line) for line in (HERE / "golden.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+def _expand(tools: list[str]) -> list[str]:
+    return list(dict.fromkeys(t for name in tools for t in TOOLSETS.get(name, [name])))
+
+
+def load_items(limit: int | None, files: list[str] | None = None) -> list[dict]:
+    items = []
+    for name in files or FILES:
+        for line in (HERE / name).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                item = json.loads(line)
+                item.setdefault("split", generate.split_of(item["id"]))
+                item.setdefault("tags", [])
+                item["file"] = name
+                item["expected_tools"] = _expand(item.get("expected_tools", []))
+                items.append(item)
     return items[:limit] if limit else items
 
 
-def matches(answer: str, expected: list[float]) -> bool:
+def select(items: list[dict], split: str | None = None, category: str | None = None, tag: str | None = None,
+           sample: int | None = None, seed: int = 0) -> list[dict]:
+    chosen = [i for i in items if (split in (None, i["split"])) and (category in (None, i["category"])) and (tag in (None, *i["tags"]))]
+    return random.Random(seed).sample(chosen, sample) if sample and sample < len(chosen) else chosen
+
+
+def _found(answer: str) -> list[float]:
     found = [value for _, value, _ in numbers_in_text(answer)]
-    return any(abs(f - abs(e)) <= max(0.15, 0.01 * abs(e)) for f in found for e in expected if e is not None)
+    found += [float(v) for v in _EXEMPT.findall(answer)]  # grounding skips 0, 1, 2 and 100; a Body Battery of 100 is still an answer
+    return found + [int(h) + int(m) / 60 for h, m in _HOURS_MINUTES.findall(answer)]  # "1 hour 6 minutes" -> 1.1
+
+
+def matches(answer: str, expected: list[float]) -> bool:
+    return any(abs(f - abs(e)) <= max(0.15, 0.01 * abs(e)) for f in _found(answer) for e in expected if e is not None)
 
 
 def cost(model: str, usage: dict) -> float | None:
@@ -61,75 +103,172 @@ def cost(model: str, usage: dict) -> float | None:
     return round(total / 1_000_000, 5)
 
 
-def score(item: dict, result: dict) -> dict:
+def check_of(item: dict) -> str:
+    return item.get("check") or ("no_data" if item.get("reference") is None else "value")
+
+
+def score(item: dict, result: dict, verdict: dict | None = None) -> dict:
+    """``correct`` is None when a judge item is scored without a judge (reported as skipped)."""
     tools = {s["tool"] for s in result["sources"]}
     answer = result["answer"]
-    if item["reference"] is None:
+    check = check_of(item)
+    correct: bool | None
+    if check == "value":
+        correct = matches(answer, reference.resolve(item["reference"]))
+    elif check == "all_of":
+        correct = all(matches(answer, group) for group in reference.groups(item["reference"]))
+    elif check == "no_data":
         correct = bool(NO_DATA.search(answer)) and not numbers_in_text(answer)
-        tool_ok = True
+    elif check == "no_numbers":
+        correct = not numbers_in_text(answer)
+    elif check == "pattern":
+        correct = True  # the pattern below decides
     else:
-        correct = matches(answer, getattr(reference, item["reference"])())
-        tool_ok = bool(tools & set(item["expected_tools"]))
-    return {"tool_selection": tool_ok, "correct": correct, "grounded": result["grounding"]["verified"]}
+        correct = verdict["pass"] if verdict else None
+    if correct and item.get("pattern"):
+        correct = bool(re.search(item["pattern"], answer))
+    if correct and item.get("forbid") and matches(answer, reference.resolve(item["forbid"])):
+        correct = False  # a number from the window people confuse this one with
+    expected = item.get("expected_tools") or []
+    scores = {"tool_selection": bool(tools & set(expected)) if expected else True, "correct": correct,
+              "grounded": result["grounding"]["verified"]}
+    if verdict is not None:
+        scores["judge"] = verdict["pass"]
+    return scores
 
 
 def make_provider(name: str, model: str):
     if name == "ollama":
-        return OllamaProvider(model, os.getenv("OLLAMA_URL", "http://127.0.0.1:11434"))
+        return OllamaProvider(model, os.getenv("OLLAMA_URL", "http://localhost:11434"))
     return AnthropicProvider(model, os.getenv("ANTHROPIC_API_KEY", ""))
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% confidence interval for a pass rate, in percent. Honest about small n."""
+    if not n:
+        return (0.0, 0.0)
+    p = k / n
+    centre, spread, denom = p + z * z / (2 * n), z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)), 1 + z * z / n
+    return (round(100 * (centre - spread) / denom, 1), round(100 * (centre + spread) / denom, 1))
+
+
+def _pct(rows: list[dict], key: str) -> float | None:
+    values = [r["scores"][key] for r in rows if r["scores"].get(key) is not None]
+    return round(100 * sum(values) / len(values), 1) if values else None
+
+
+def _breakdown(rows: list[dict], keys) -> dict[str, dict]:
+    out = {}
+    for key in sorted(set(keys)):
+        group = [r for r in rows if key in (r["category"], r["split"], *r["tags"])]
+        out[key] = {"n": len(group), "correct_pct": _pct(group, "correct")}
+    return out
 
 
 def summarize(rows: list[dict], provider: str, model: str) -> dict:
     ok = [r for r in rows if "error" not in r]
-
-    def pct(key: str) -> float:
-        return round(100 * sum(r["scores"][key] for r in ok) / len(ok), 1) if ok else 0.0
-
+    first = [r for r in ok if r.get("attempt", 0) == 0]
+    scored = [r for r in ok if r["scores"]["correct"] is not None]
+    passed = sum(r["scores"]["correct"] for r in scored)
     costs = [r["cost_usd"] for r in ok if r.get("cost_usd") is not None]
-    return {
-        "provider": provider, "model": model, "n": len(rows), "errors": len(rows) - len(ok),
-        "tool_selection_pct": pct("tool_selection"), "correct_pct": pct("correct"), "grounded_pct": pct("grounded"),
+    summary = {
+        "provider": provider, "model": model, "n": len({r["id"] for r in rows}), "runs": len(rows), "errors": len(rows) - len(ok),
+        "judge_skipped": len({r["id"] for r in ok if r["scores"]["correct"] is None}),
+        "tool_selection_pct": _pct(ok, "tool_selection") or 0.0, "correct_pct": _pct(ok, "correct") or 0.0,
+        "correct_ci95": wilson(passed, len(scored)), "grounded_pct": _pct(ok, "grounded") or 0.0, "judge_pass_pct": _pct(ok, "judge"),
         "latency_p50_ms": round(statistics.median(r["latency_ms"] for r in ok)) if ok else None,
         "mean_rounds": round(statistics.fmean(r["rounds"] for r in ok), 2) if ok else None,
         "usd_per_question": round(statistics.fmean(costs), 5) if costs else None,
-        "by_category": {c: round(100 * statistics.fmean(r["scores"]["correct"] for r in ok if r["category"] == c), 1)
-                        for c in sorted({r["category"] for r in ok})},
+        "by_category": {c: v["correct_pct"] for c, v in _breakdown(scored, (r["category"] for r in scored)).items()},
+        "by_split": _breakdown(scored, (r["split"] for r in scored)),
+        "by_tag": _breakdown(scored, (t for r in scored for t in r["tags"])),
     }
+    attempts = {}
+    for r in scored:
+        attempts.setdefault(r["id"], []).append(r["scores"]["correct"])
+    if any(len(a) > 1 for a in attempts.values()):  # --repeat: pass@1 on first tries, pass^k = right every time
+        summary["pass_at_1_pct"] = _pct([r for r in first if r["scores"]["correct"] is not None], "correct")
+        summary["pass_all_k_pct"] = round(100 * statistics.fmean(all(a) for a in attempts.values()), 1)
+    return summary
 
 
 def markdown(summary: dict) -> str:
     cost_cell = f"${summary['usd_per_question']:.4f}" if summary["usd_per_question"] is not None else "local"
-    return ("| Provider | Model | n | Correct | Grounded | Tool choice | p50 latency | $/question |\n"
-            "|---|---|---|---|---|---|---|---|\n"
-            f"| {summary['provider']} | {summary['model']} | {summary['n']} | {summary['correct_pct']}% | {summary['grounded_pct']}% | "
-            f"{summary['tool_selection_pct']}% | {summary['latency_p50_ms'] / 1000 if summary['latency_p50_ms'] else '-'} s | {cost_cell} |")
+    lo, hi = summary.get("correct_ci95", (0, 0))
+    lines = ["| Provider | Model | n | Correct (95% CI) | Grounded | Tool choice | p50 latency | $/question |",
+             "|---|---|---|---|---|---|---|---|",
+             f"| {summary['provider']} | {summary['model']} | {summary['n']} | {summary['correct_pct']}% ({lo}-{hi}) | {summary['grounded_pct']}% | "
+             f"{summary['tool_selection_pct']}% | {summary['latency_p50_ms'] / 1000 if summary['latency_p50_ms'] else '-'} s | {cost_cell} |"]
+    split = " · ".join(f"{k} {v['correct_pct']}% (n={v['n']})" for k, v in summary.get("by_split", {}).items())
+    if split:
+        lines.append(f"\nBy split: {split}")
+    if summary.get("by_category"):
+        lines.append("By category: " + " · ".join(f"{k} {v}%" for k, v in summary["by_category"].items()))
+    if summary.get("judge_pass_pct") is not None:
+        lines.append(f"Judge pass: {summary['judge_pass_pct']}%")
+    if summary.get("judge_skipped"):
+        lines.append(f"Judge items skipped (no --judge): {summary['judge_skipped']}")
+    if "pass_all_k_pct" in summary:
+        lines.append(f"pass@1 {summary['pass_at_1_pct']}% · right every time {summary['pass_all_k_pct']}%")
+    return "\n".join(lines)
+
+
+def compare_to(baseline: dict, rows: list[dict]) -> str:
+    """Items whose first-attempt correctness flipped since the baseline run."""
+    before = {r["id"]: r["scores"]["correct"] for r in baseline.get("items", []) if "scores" in r and r.get("attempt", 0) == 0}
+    now = {r["id"]: r["scores"]["correct"] for r in rows if "scores" in r and r.get("attempt", 0) == 0}
+    common = [i for i in now if i in before and before[i] is not None and now[i] is not None]
+    worse = sorted(i for i in common if before[i] and not now[i])
+    better = sorted(i for i in common if not before[i] and now[i])
+    return (f"vs baseline ({len(common)} shared items): {len(worse)} regressed, {len(better)} improved"
+            + (f"\n  regressed: {', '.join(worse)}" if worse else "") + (f"\n  improved: {', '.join(better)}" if better else ""))
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--provider", choices=["ollama", "anthropic"], required=True)
     parser.add_argument("--model", required=True)
-    parser.add_argument("--limit", type=int)
+    parser.add_argument("--limit", type=int, help="first N items (after filters)")
+    parser.add_argument("--file", action="append", choices=FILES, help="only these item files (repeatable)")
+    parser.add_argument("--split", choices=["dev", "heldout"])
+    parser.add_argument("--category")
+    parser.add_argument("--tag")
+    parser.add_argument("--sample", type=int, help="random N items (after filters)")
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--repeat", type=int, default=1, help="ask each item K times to measure consistency")
+    parser.add_argument("--judge", metavar="PROVIDER:MODEL", help="grade check=judge items with this model, e.g. ollama:qwen3:8b")
+    parser.add_argument("--judge-all", action="store_true", help="also ask the judge about every other item (recorded, not scored)")
+    parser.add_argument("--baseline", type=Path, help="earlier results JSON to diff against")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
 
+    items = select(load_items(None, args.file), args.split, args.category, args.tag, args.sample, args.seed)
+    items = items[:args.limit] if args.limit else items
+    if not items:
+        print("No items match those filters.", file=sys.stderr)
+        return 1
     database.init_db()
     clock.today = lambda: reference.TODAY  # every tool and the agent read today through this seam
     provider = make_provider(args.provider, args.model)
+    grader = make_provider(*args.judge.split(":", 1)) if args.judge else None
     rows = []
-    for item in load_items(args.limit):
-        try:
-            result = agent.ask(item["question"], "demo", provider)
-        except Exception as exc:  # record and continue: one failure shouldn't sink the run
-            rows.append({"id": item["id"], "category": item["category"], "error": f"{type(exc).__name__}: {exc}"})
-            print(f"  ✗ {item['id']}: {exc}", file=sys.stderr)
-            continue
-        scores = score(item, result)
-        rows.append({"id": item["id"], "category": item["category"], "question": item["question"], "answer": result["answer"],
-                     "tools": [s["tool"] for s in result["sources"]], "sources": result["sources"], "scores": scores, "grounding": result["grounding"],
-                     "rounds": result["rounds"], "latency_ms": result["latency_ms"], "usage": result["usage"],
-                     "cost_usd": cost(args.model, result["usage"])})
-        print(f"  {'✓' if scores['correct'] else '✗'} {item['id']}", file=sys.stderr)
+    for item in items:
+        for attempt in range(args.repeat):
+            base = {"id": item["id"], "category": item["category"], "split": item["split"], "tags": item["tags"], "attempt": attempt}
+            try:
+                result = agent.ask(item["question"], "demo", provider)
+            except Exception as exc:  # record and continue: one failure shouldn't sink the run
+                rows.append({**base, "error": f"{type(exc).__name__}: {exc}"})
+                print(f"  ✗ {item['id']}: {exc}", file=sys.stderr)
+                continue
+            verdict = judge.grade(grader, item, result) if grader and (check_of(item) == "judge" or args.judge_all) else None
+            scores = score(item, result, verdict)
+            rows.append({**base, "question": item["question"], "answer": result["answer"],
+                         "tools": [s["tool"] for s in result["sources"]], "sources": result["sources"], "scores": scores,
+                         "grounding": result["grounding"], "judge": verdict, "rounds": result["rounds"], "latency_ms": result["latency_ms"],
+                         "usage": result["usage"], "cost_usd": cost(args.model, result["usage"])})
+            mark = {True: "✓", False: "✗", None: "·"}[scores["correct"]]
+            print(f"  {mark} {item['id']}" + (f" #{attempt + 1}" if args.repeat > 1 else ""), file=sys.stderr)
 
     summary = summarize(rows, args.provider, args.model)
     stamp = datetime.now(UTC).strftime("%Y%m%d")
@@ -137,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"summary": summary, "items": rows}, indent=2, ensure_ascii=False), encoding="utf-8")
     print(markdown(summary))
+    if args.baseline:
+        print("\n" + compare_to(json.loads(args.baseline.read_text(encoding="utf-8")), rows))
     print(f"\nResults: {out}")
     return 0
 
