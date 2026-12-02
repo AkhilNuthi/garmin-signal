@@ -122,7 +122,8 @@ class LoginThrottle:
 
     def retry_after(self) -> int:
         """Seconds until the next attempt is allowed (0 = now)."""
-        return max(0, math.ceil(self.locked_until - _clock()))
+        # round first: (t + 30) - t can come out as 30.000000000004 and ceil would report 31
+        return max(0, math.ceil(round(self.locked_until - _clock(), 6)))
 
     def failed(self) -> None:
         with self._lock:
