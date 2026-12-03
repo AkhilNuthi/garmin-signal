@@ -17,6 +17,8 @@ TIMEOUT_S = 180
 # Room for the ~5k-token tools prompt plus a few rounds of results. Smaller means less GPU memory, so an 8B model
 # fits entirely on an 8 GB card; raise it with OLLAMA_NUM_CTX if answers get cut off.
 NUM_CTX = int(os.getenv("OLLAMA_NUM_CTX", "12288"))
+# Ask answers are at most ~200 words; this stops a runaway answer (e.g. a data dump) after ~30 s instead of minutes.
+NUM_PREDICT = int(os.getenv("OLLAMA_NUM_PREDICT", "800"))
 KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")  # stay loaded between questions (Ollama's default is 5 minutes)
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 
@@ -40,6 +42,7 @@ class OllamaSession:
 
     def _chat(self) -> Turn:
         body = {**self.provider.base_body(0), "messages": self.messages, "tools": self.tools}
+        body["options"] = {**body["options"], "num_predict": NUM_PREDICT}
         data = self._stream(body) if self.on_text else self.provider.post("/api/chat", body)
         message = data.get("message") or {}
         self.messages.append({k: v for k, v in message.items() if k in ("role", "content", "tool_calls")})
