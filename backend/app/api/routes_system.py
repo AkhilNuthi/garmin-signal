@@ -69,8 +69,6 @@ def save_preferences(payload: PreferencesPatch) -> dict[str, Any]:
 @router.put("/connection", response_model=SettingsResponse)
 def connect(payload: ConnectRequest) -> dict[str, Any]:
     """Check the Personal API key with Garmin, then store it locally. It is never returned."""
-    if settings_store.locked()["garmin_key"]:
-        raise HTTPException(status_code=409, detail="The Garmin key is set by GARMIN_PERSONAL_API_KEY in the environment; change it there.")
     try:
         _client(payload.api_key.strip()).access_token(force_refresh=True)
     except GarminApiError as exc:
@@ -85,7 +83,7 @@ def connect(payload: ConnectRequest) -> dict[str, Any]:
 
 @router.delete("/connection", response_model=SettingsResponse)
 def disconnect() -> dict[str, Any]:
-    """Forget the key entered in the app. Synced data stays."""
+    """Forget the key entered in the app (a GARMIN_PERSONAL_API_KEY in the environment then applies again). Synced data stays."""
     with connection() as db:
         settings_store.clear_garmin_api_key(db)
     return settings()

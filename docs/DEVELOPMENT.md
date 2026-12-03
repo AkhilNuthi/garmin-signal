@@ -45,7 +45,7 @@ Everything is configured in the app. Each of these environment variables (in `ba
 
 | Variable | Purpose |
 | --- | --- |
-| `GARMIN_PERSONAL_API_KEY` | Garmin key (otherwise entered in onboarding/Settings) |
+| `GARMIN_PERSONAL_API_KEY` | Garmin key; a key entered in onboarding/Settings overrides it |
 | `APP_TIMEZONE` | IANA zone that decides "today" (otherwise the browser's zone, saved during onboarding) |
 | `SYNC_DAILY_AT` | Daily sync time `HH:MM` or `off` (default 06:00) |
 | `SIGNAL_UPDATE_CHECK` | `off` disables the GitLab version check |

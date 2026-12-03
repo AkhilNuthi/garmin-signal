@@ -79,11 +79,11 @@ function ConnectionCard({ settings }) {
       <CardHeader kicker="Garmin Connect" title="Connection" actions={settings.live_configured
         ? <Pill tone="good" dot="var(--status-good)"><CheckCircle2 size={11} /> Connected</Pill>
         : <Pill dot="var(--status-warning)"><TriangleAlert size={11} /> Not connected</Pill>} />
-      {fromEnv ? (
-        <p className={page.small}>Your Personal API key is set by <code>GARMIN_PERSONAL_API_KEY</code> in the environment, so it can only be changed there.</p>
-      ) : (
+      {(
         <form className={page.stackLg} onSubmit={submit}>
-          <p className={page.small}>{settings.live_configured
+          <p className={page.small}>{fromEnv
+            ? <>Signal is using the key from <code>GARMIN_PERSONAL_API_KEY</code> in the <code>.env</code> file. Paste a key here to use it instead; it is checked with Garmin first.</>
+            : settings.live_configured
             ? "Your Personal API key is stored only in Signal's local database and is never shown again. Paste a new key to replace it."
             : 'Paste the Personal API key you created in Garmin Connect. It is checked with Garmin before it is saved.'}</p>
           <div className={styles.homeForm}>
@@ -94,7 +94,7 @@ function ConnectionCard({ settings }) {
             <Button type="submit" variant="primary" icon={KeyRound} disabled={connect.isPending || key.trim().length < 8}>
               {connect.isPending ? 'Checking…' : settings.live_configured ? 'Replace' : 'Connect'}
             </Button>
-            {settings.live_configured && <Button variant="ghost" icon={Unplug} disabled={disconnect.isPending}
+            {settings.key_source === 'app' && <Button variant="ghost" icon={Unplug} disabled={disconnect.isPending}
               onClick={() => disconnect.mutate(undefined, { onSuccess: () => notify('Garmin disconnected. Your synced data is kept.') })}>Disconnect</Button>}
           </div>
         </form>
