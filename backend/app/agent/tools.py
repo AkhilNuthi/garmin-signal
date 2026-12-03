@@ -25,6 +25,7 @@ from ..services.journey import journey_view
 from ..services.recovery import BASELINE_DAYS, recovery_view
 from ..services.today import today_view
 from ..services.training import training_view
+from . import stats
 
 MAX_WINDOW_DAYS = 366
 
@@ -568,7 +569,14 @@ def _correlate(source: DataSource, today: date, start: date, end: date, x: str, 
             size = abs(r)
             out["strength"] = "negligible" if size < 0.1 else "weak" if size < 0.3 else "moderate" if size < 0.5 else "strong"
             out["direction"] = "positive" if r > 0 else "negative"
-            out["summary"] = f"r = {out['r']} over {len(pairs)} paired days: a {out['strength']} {out['direction']} association."
+            test = stats.pearson_test(r, len(pairs))
+            if test["p_value"] is not None:
+                out["p_value"] = _r(test["p_value"], 3)
+                out["r_ci95"] = [_r(test["ci95_low"], 2), _r(test["ci95_high"], 2)]
+            out["evidence"] = stats.evidence_label(test["p_value"])
+            out["summary"] = (f"r = {out['r']} over {len(pairs)} paired days: a {out['strength']} {out['direction']} association"
+                              + (f" (95% CI {out['r_ci95'][0]} to {out['r_ci95'][1]}, p = {out['p_value']}; evidence: {out['evidence']})."
+                                 if "r_ci95" in out else "."))
     if len(pairs) < 20:
         out["caution"] = "Fewer than 20 paired days: treat the result as a rough hint."
     return out
@@ -636,6 +644,14 @@ def _tag_effect(source: DataSource, today: date, tag: str, metric: str, lag_days
     }
     if with_tag and without:
         out["diff"] = _r(out["after_tag"]["mean"] - out["other_days"]["mean"])
+    if test := stats.welch_test(with_tag, without):
+        out["diff_ci95"] = [_r(test["ci95_low"]), _r(test["ci95_high"])]
+        out["ci_level"] = 95
+        out["p_value"] = _r(test["p_value"], 3) if test["p_value"] is not None else None
+        out["evidence"] = stats.evidence_label(test["p_value"])
+        if test["hedges_g"] is not None:
+            out["effect_size_g"] = _r(test["hedges_g"], 2)
+            out["effect_size"] = stats.effect_label(test["hedges_g"])
     if len(with_tag) < 5:
         out["caution"] = "Fewer than 5 tagged days: too few to read anything into."
     return out
@@ -726,7 +742,8 @@ _TOOL_LIST = [
     Tool("top_activities", "The N workouts with the highest or lowest distance, duration, load, average HR, pace or elevation "
          "between two dates (e.g. longest run; fastest run: by=pace_s_per_km, order=lowest). Not for the most recent workout: use list_activities.", TopActivitiesArgs, _top_activities),
     Tool("correlate", "Pearson correlation between two daily metrics over a period, optionally with a lag (e.g. training_load "
-         "today vs hrv_ms tomorrow: lag_days=1). Returns r, strength, direction and the number of paired days. Association only.",
+         "today vs hrv_ms tomorrow: lag_days=1). Returns r, strength, direction, the number of paired days, a p-value, a 95% interval for r and an "
+         "evidence label. Association only.",
          CorrelateArgs, _correlate),
     Tool("get_activity", "One workout in full: all its numbers, the person's RPE and note, and the weather during it.",
          ActivityArgs, _get_activity),
@@ -734,7 +751,8 @@ _TOOL_LIST = [
          "time at each distance.", NoArgs, _get_race_results),
     Tool("tag_effect","How a metric differs on days after journal days carrying a tag versus other days (e.g. HRV the night "
          "after 'alcohol'). Use lag_days=0 for the tagged days themselves (e.g. mood on days tagged 'great sleep'). "
-         "Descriptive association only.", TagEffectArgs, _tag_effect),
+         "Returns both means, the difference with its 95% interval, a p-value (Welch), Hedges' g effect size and an evidence "
+         "label. Association only.", TagEffectArgs, _tag_effect),
     Tool("get_journey", "Lifetime steps as a walk around the Earth: totals, milestones reached and ETAs, landmarks and fun facts.",
          NoArgs, _get_journey),
     Tool("get_achievements", "Streaks (step goal, active days, journal) and earned badges.", NoArgs, _get_achievements),
