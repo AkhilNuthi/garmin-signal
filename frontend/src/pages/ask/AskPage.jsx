@@ -40,8 +40,9 @@ function AskConversation() {
     setQuestion('')
     const update = change => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, ...change(t) } : t)))
     const onEvent = event => {
-      if (event.type === 'text') update(t => ({ text: t.text + event.delta }))
-      else if (event.type === 'reset') update(() => ({ text: '', checking: event.reason === 'checking' }))
+      if (event.type === 'text') update(t => ({ text: t.text + event.delta, draft: '' }))
+      // While numbers are re-checked, keep the first draft on screen (dimmed) instead of blanking it.
+      else if (event.type === 'reset') update(t => ({ text: '', checking: event.reason === 'checking', draft: event.reason === 'checking' ? t.text : '' }))
       else if (event.type === 'tool') update(t => ({ lookups: [...t.lookups, event.tool] }))
       else if (event.type === 'done') update(() => ({ result: event.result }))
       else if (event.type === 'error') update(() => ({ error: new Error(event.detail) }))
@@ -103,13 +104,15 @@ function ProviderPill({ status }) {
 }
 
 function TurnView({ turn }) {
-  const { question, result, error, text, lookups = [], checking } = turn
+  const { question, result, error, text, lookups = [], checking, draft } = turn
   const status = checking ? 'Double-checking the numbers…'
     : lookups.length ? `Looking up ${lookups[lookups.length - 1].replace(/_/g, ' ')}…` : 'Looking through your data…'
   return (
     <div className={styles.turn}>
       <div className={styles.question}>{question}</div>
-      {!result && !error && text && <div className={styles.answer}><MiniMarkdown text={text} className={styles.markdown} /></div>}
+      {!result && !error && (text || draft) && (
+        <div className={`${styles.answer} ${text ? '' : styles.draft}`}><MiniMarkdown text={text || draft} className={styles.markdown} /></div>
+      )}
       {!result && !error && <div className={styles.thinking} aria-live="polite">{text ? 'Checking every number…' : status}</div>}
       {error && <div className={styles.error} role="alert">{error.message}</div>}
       {result && (

@@ -77,6 +77,23 @@ describe('AskPage', () => {
     expect(await screen.findByText(/Numbers verified/)).toBeTruthy()
   })
 
+  it('keeps the first draft visible while its numbers are re-checked', async () => {
+    let controller
+    const body = new ReadableStream({ start(c) { controller = c } })
+    renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local' },
+      () => new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
+    await screen.findByText('Local · qwen3:8b')
+    fireEvent.click(screen.getByRole('button', { name: /How did I sleep last week/ }))
+    const encode = events => controller.enqueue(new TextEncoder().encode(sse(events)))
+    encode([{ type: 'text', delta: 'Body Battery is an energy estimate.' }, { type: 'reset', reason: 'checking' }])
+    expect(await screen.findByText('Double-checking the numbers…')).toBeTruthy()
+    expect(screen.getByText('Body Battery is an energy estimate.')).toBeTruthy()
+    encode([{ type: 'text', delta: 'Corrected answer.' }])
+    expect(await screen.findByText('Corrected answer.')).toBeTruthy()
+    expect(screen.queryByText('Body Battery is an energy estimate.')).toBeNull()
+    controller.close()
+  })
+
   it('shows an error sent after the stream started', async () => {
     renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local' },
       () => new Response(sse([{ type: 'error', detail: 'Ollama stopped.' }]), { status: 200 }))
