@@ -189,6 +189,10 @@ def _safe_response_error(exc: requests.RequestException, prefix: str) -> str:
     code = f" (HTTP {response.status_code})" if response is not None else ""
     if response is not None and response.status_code == 401 and prefix == "Token exchange failed":
         return "Garmin rejected the Personal API key (HTTP 401). Check that the key is complete, active, and created while signed in to the Garmin Connect account you want to sync. Create a new key in Garmin Connect and enter it again in Settings."
+    if response is not None and response.status_code == 400 and prefix == "Token exchange failed":
+        return ("Garmin refused the Personal API key (HTTP 400): it is usually expired, revoked, or pasted incompletely "
+                "(missing characters, extra spaces or quotes). Create a new key in Garmin Connect and enter it again. "
+                "If GARMIN_PERSONAL_API_KEY is set in backend/.env, that value wins over Settings: update it there and restart Signal.")
     if response is not None and response.status_code == 429:
         return f"{prefix}{code}: Garmin is rate limiting requests. Wait a few minutes and try again."
     return f"{prefix}{code}. Check Garmin Connect access and try again."
