@@ -137,3 +137,6 @@
 @media (max-width: 640px) {
   .question { max-width: 92%; }
 }
+
+/* The first draft stays visible while its numbers are re-checked. */
+.draft { opacity: 0.55; }
