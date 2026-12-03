@@ -15,6 +15,7 @@ os.environ["GARMIN_SIGNAL_DB"] = str(_SESSION_DIR / "session.sqlite3")
 os.environ["GARMIN_SIGNAL_LOG_FILE"] = str(_SESSION_DIR / "app.log")
 os.environ["GARMIN_PERSONAL_API_KEY"] = ""
 os.environ["APP_TIMEZONE"] = ""
+os.environ["OLLAMA_WARMUP"] = "0"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

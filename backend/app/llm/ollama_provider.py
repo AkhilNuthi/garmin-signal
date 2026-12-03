@@ -131,6 +131,16 @@ class OllamaProvider:
             raise ProviderUnavailable(f"Ollama returned {response.status_code}: {detail}")
         return response
 
+    def warm_up(self, system: str, tools: list[Tool]) -> dict[str, float]:
+        """Load the model and process the Ask system prompt and tools once, generating a single token.
+
+        Uses the same model, num_ctx and prompt prefix as a real question, so Ollama keeps the model loaded
+        and can reuse the cached prefix instead of reloading (which takes 10+ seconds on a cold start)."""
+        body = {**self.base_body(0), "tools": [_tool_spec(t) for t in tools],
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": "hi"}]}
+        body["options"] = {**body["options"], "num_predict": 1}
+        return ollama_timing(self.post("/api/chat", body))
+
     def start(self, system: str, tools: list[Tool]) -> OllamaSession:
         return OllamaSession(self, system, tools)
 
