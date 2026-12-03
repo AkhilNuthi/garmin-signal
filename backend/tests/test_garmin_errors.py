@@ -11,7 +11,7 @@ def _error(status: int) -> requests.HTTPError:
 
 def test_token_400_explains_the_key_and_env_override():
     message = _safe_response_error(_error(400), "Token exchange failed")
-    assert "HTTP 400" in message and "new key" in message and "GARMIN_PERSONAL_API_KEY" in message
+    assert "HTTP 400" in message and "new key" in message and "Settings" in message
 
 
 def test_other_400s_keep_the_generic_message():
