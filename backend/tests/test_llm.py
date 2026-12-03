@@ -83,6 +83,30 @@ def test_unrepaired_answer_is_marked_unverified(frozen_today):
     assert result["grounding"]["verified"] is False and result["grounding"]["unsupported"] == ["42"]
 
 
+def test_general_answer_is_rewritten_not_turned_into_a_data_lookup(frozen_today):
+    # "What does Body Battery mean?" once became a 97 s data dump: the repair told the model to call a tool.
+    provider = FakeProvider([
+        Turn(text="Body Battery is a 0 to 100 energy estimate; it drains by 5 an hour when stressed."),
+        call("get_recovery", {"days": 30}),  # the model reaches for data anyway: not allowed in this repair
+    ])
+    result = agent.ask("What does body battery mean?", "demo", provider)
+    assert "Do not call tools" in provider.log[1][1] and len(provider.log) == 2
+    assert result["answer"].startswith("Body Battery is") and result["sources"] == []
+
+
+def test_repair_that_is_worse_keeps_the_original(frozen_today):
+    provider = FakeProvider([Turn(text="You ran 42 km."), Turn(text="You ran 42 km in 3 runs of 14 km.")])
+    assert agent.ask("How far did I run?", "demo", provider)["answer"] == "You ran 42 km."
+
+
+def test_large_tool_results_are_trimmed_to_fit_the_context():
+    big = {"items": [{"date": f"2026-{m:02d}-{d:02d}", "value": d * 1.5, "note": "x" * 80} for m in range(1, 13) for d in range(1, 29)]}
+    out = agent._fit(big)
+    assert len(json.dumps(out)) <= agent.MAX_RESULT_CHARS and out.get("_note") or "error" in out
+    small = {"value": 1}
+    assert agent._fit(small) is small
+
+
 def test_bad_tool_arguments_return_an_error_result(frozen_today):
     provider = FakeProvider([call("summarize_metric", {"metric": "glucose", "start": "2026-11-01", "end": "2026-11-07"}),
                              Turn(text="Signal has no glucose data.")])

@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from .. import clock
-from ..agent.tools import TOOLS, run_tool
+from ..agent.tools import TOOLS, compact, run_tool
 from ..observability import LOG_FILE, logger
 from . import grounding
 from .base import Provider, ToolResult, Turn, add_usage, prompt
@@ -26,6 +26,10 @@ TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_tim
 Emit = Callable[[dict[str, Any]], None]
 MAX_ROUNDS = 8
 REPAIR_ROUNDS = 2
+# A tool result bigger than this is trimmed further before the model sees it. Ollama silently drops the start of a
+# conversation that outgrows num_ctx (the system prompt and the question go first), and the model then answers a
+# question nobody asked. ~8k characters is ~2.5k tokens, which leaves room for the ~9k-token prompt in a 12k context.
+MAX_RESULT_CHARS = 8000
 REFUSED = "I can't help with that one. Try asking about your sleep, recovery, training or journal."
 GAVE_UP = "I couldn't finish working that out. Try a narrower question, for example one metric over one week."
 
@@ -107,7 +111,7 @@ def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: l
             emit({"type": "tool", "tool": call.name, "args": call.args})
         started = time.perf_counter()
         try:
-            content = run_tool(call.name, call.args, mode)
+            content = _fit(run_tool(call.name, call.args, mode))
             ok = True
         except KeyError:
             content, ok = {"error": f"Unknown tool {call.name}. Available: {', '.join(TOOLS)}."}, False
@@ -125,6 +129,17 @@ def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: l
             evidence.append(call.args)
         results.append(ToolResult(call, content, is_error=not ok))
     return results
+
+
+def _fit(content: dict[str, Any]) -> dict[str, Any]:
+    """Shorten long lists until the result fits MAX_RESULT_CHARS, keeping the most recent items."""
+    if len(json.dumps(content, default=str)) <= MAX_RESULT_CHARS:
+        return content
+    for max_list in (14, 7, 3):
+        content = compact(content, max_list)
+        if len(json.dumps(content, default=str)) <= MAX_RESULT_CHARS:
+            return {**content, "_note": "Long lists were shortened to their most recent items."}
+    return {"error": "That result is too large. Ask for a shorter range, or use summarize_metric or get_daily_series."}
 
 
 def _drive(session: Any, turn: Turn, mode: str, sources: list, evidence: list, usage: dict, rounds: int) -> tuple[Turn, int]:
@@ -164,15 +179,20 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
         if not check["verified"] and turn.stop == "done":
             if on_event:
                 on_event({"type": "reset", "reason": "checking"})
-            repair = session.send_user(
-                "These numbers in your answer are not in any tool result: " + ", ".join(check["unsupported"])
-                + ". Call a tool to get the right values, or remove them. Reply with the corrected answer only."
-            )
+            numbers = ", ".join(check["unsupported"])
+            if rounds:  # a data answer: look the values up, or drop them
+                ask_fix = (f"These numbers in your answer are not in any tool result: {numbers}. Call a tool to get the right "
+                           "values, or remove them. Reply with the corrected answer only.")
+            else:  # a general answer (no data was asked for): rewriting is enough, and fetching data would change the subject
+                ask_fix = (f"These numbers in your answer are not from Signal's data or research library: {numbers}. "
+                           "Rewrite the same answer without them. Do not call tools. Reply with the corrected answer only.")
+            repair = session.send_user(ask_fix)
             add_usage(usage, repair.usage)
-            repair, _ = _drive(session, repair, mode, sources, evidence, usage, REPAIR_ROUNDS)
+            repair, _ = _drive(session, repair, mode, sources, evidence, usage, REPAIR_ROUNDS if rounds else 0)
             if repair.text and repair.stop == "done":
-                answer = repair.text
-                check = grounding.check(answer, evidence)
+                fixed = grounding.check(repair.text, evidence)
+                if len(fixed["unsupported"]) <= len(check["unsupported"]):  # never swap in a worse answer
+                    answer, check = repair.text, fixed
             check["repaired"] = True
 
     elapsed_ms = (time.perf_counter() - started) * 1000
