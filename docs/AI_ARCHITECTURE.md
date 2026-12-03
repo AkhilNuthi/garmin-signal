@@ -56,7 +56,7 @@ Three fixes, in order of effect:
 
 1. **`127.0.0.1`, not `localhost`.** On Windows, `localhost` tries IPv6 first and waits 2 s before falling back. That cost 2 s on every model call, 4 to 6 s per question, and was invisible in Ollama's own timings.
 2. **Smaller tool definitions.** The metric list was repeated in 10 tool schemas. It now lives once, in `summarize_metric`, and the tools prompt went from ~7,200 to ~5,100 tokens.
-3. **Fit the model on the GPU.** At a 16k context the 8B model ran 20% on CPU. At 12k (`OLLAMA_NUM_CTX`) it's 13%. `keep_alive` is 30 minutes so the model isn't reloaded between questions.
+3. **Fit the model on the GPU.** At a 16k context the 8B model ran 20% on CPU. At 12k (`OLLAMA_NUM_CTX`) it's 13%. `keep_alive` is 30 minutes so the model isn't reloaded between questions. When Signal starts it warms the model in the background (`llm/warmup.py`, off with `OLLAMA_WARMUP=0`): one request with the real system prompt, tools and `num_ctx`, so the first question skips the 10+ second cold load.
 
 Writing the answer is now about 80% of the time, so the next gains are: streaming the answer into the page, Ollama's flash attention with a q8 KV cache (`OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, set on the Ollama server) to fit fully on the GPU, or a smaller model.
 
