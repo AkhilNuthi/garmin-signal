@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from .. import clock
 from ..agent.tools import TOOLS, compact, run_tool
 from ..observability import LOG_FILE, logger
-from . import grounding
+from . import grounding, router
 from .base import Provider, ToolResult, Turn, add_usage, prompt
 
 TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_timings.jsonl")))
@@ -159,7 +159,12 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
     started = time.perf_counter()
     today = clock.today()
     timeline: list[dict[str, Any]] = []
-    session = _Timed(provider.start(prompt("ask_system.md"), list(TOOLS.values())), timeline, on_event)
+    plan = router.route(question, history)
+    timeline.append({"step": "route", "kind": plan.kind, "topics": plan.topics, "tools": len(plan.tools) if plan.kind == "data" else 0,
+                     "ms": round((time.perf_counter() - started) * 1000, 2)})
+    if plan.kind == "small_talk":
+        return _small_talk(question, mode, provider, plan.reply or "", timeline, started, on_event)
+    session = _Timed(provider.start(prompt("ask_system.md"), [TOOLS[name] for name in plan.tools]), timeline, on_event)
     sources: list[dict[str, Any]] = []
     evidence: list[Any] = [question]
     usage: dict[str, int] = {}
@@ -199,6 +204,7 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
     latency_ms = round(elapsed_ms)
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))
     log_timing({"provider": provider.name, "model": provider.model, "mode": mode, "question": question, "rounds": rounds,
+                "route": {"topics": plan.topics, "tools": len(plan.tools), "narrowed": plan.narrowed},
                 "verified": check.get("verified"), "repaired": check.get("repaired", False), "latency_ms": latency_ms,
                 "summary": timings, "timeline": timeline})
     return {
@@ -212,7 +218,22 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
         "usage": usage,
         "latency_ms": latency_ms,
         "timings": timings,
+        "route": "narrowed" if plan.narrowed else "all_tools",
     }
+
+
+def _small_talk(question: str, mode: str, provider: Provider, reply: str, timeline: list[dict[str, Any]], started: float,
+                on_event: Emit | None) -> dict[str, Any]:
+    """A fixed reply for greetings and thanks: no model call, so it is instant."""
+    if on_event:
+        on_event({"type": "text", "delta": reply})
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    timings = summarize_timeline(timeline, round(elapsed_ms, 1))
+    log_timing({"provider": provider.name, "model": provider.model, "mode": mode, "question": question, "rounds": 0, "route": "small_talk",
+                "verified": True, "repaired": False, "latency_ms": round(elapsed_ms), "summary": timings, "timeline": timeline})
+    return {"answer": reply, "sources": [], "grounding": {"checked": 0, "unsupported": [], "verified": True},
+            "provider": provider.name, "model": provider.model, "privacy": provider.privacy, "rounds": 0, "usage": {},
+            "latency_ms": round(elapsed_ms), "timings": timings, "route": "small_talk"}
 
 
 def summarize_timeline(timeline: list[dict[str, Any]], latency_ms: float) -> dict[str, float]:

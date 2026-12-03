@@ -336,7 +336,7 @@ def test_ask_records_where_the_time_went(frozen_today, tmp_path, monkeypatch):
     assert t["model_calls"] == 2 and t["tool_calls"] == 1 and t["prompt_ms"] == 30.0 and t["generate_ms"] == 12.0
     assert t["total_ms"] >= t["model_ms"] + t["tool_ms"]
     entry = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
-    assert entry["question"] == "How did I sleep?" and [s["step"] for s in entry["timeline"]] == ["model", "tool", "model", "grounding"]
+    assert entry["question"] == "How did I sleep?" and [s["step"] for s in entry["timeline"]] == ["route", "model", "tool", "model", "grounding"]
 
 
 def _events(response):
