@@ -28,6 +28,8 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 
 `run_tool` validates arguments, runs the tool and passes the result through `compact()`. That step drops raw Garmin payloads and anything that looks like a coordinate, and trims long lists so a small local model's context isn't flooded. Arithmetic tools (`summarize_metric`, `compare_periods`, `metric_by_period`, `top_days`, `correlate`, `tag_effect`) exist because models are unreliable at sums and averages and tools are not.
 
+`lookup_science` searches a small, vetted research library (`agent/science.json`). Each entry is one claim with its citation, DOI and evidence strength. The search uses keyword scoring with no embeddings, so it works offline. The prompt allows citations only from its results. Because those results are tool output, the numbers they quote (sample sizes, thresholds) pass grounding like any other number. A model citing from memory gets flagged. To add research, add an entry to the JSON. `tests/test_science.py` checks its shape.
+
 ## Providers
 
 `llm/base.py` defines a `Provider` with `start(system, tools) → Session` and `complete(system, user)`. A `Session` keeps the provider's **own** message list instead of a lossy common format. That matters for Claude, whose thinking blocks must be sent back unchanged.

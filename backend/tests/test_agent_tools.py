@@ -19,6 +19,7 @@ SAMPLE_ARGS = {
     "top_days": {**WEEK, "metric": "sleep_score"}, "top_activities": {"start": "2026-08-01", "end": "2026-11-16", "by": "distance_km"},
     "correlate": {"start": "2026-08-01", "end": "2026-11-16", "x": "training_load", "y": "hrv_ms", "lag_days": 1},
     "get_activity": {"activity_id": "missing"}, "convert": {"value": 10, "from_unit": "km", "to_unit": "mi"},
+    "lookup_science": {"query": "alcohol hrv"},
 }
 
 

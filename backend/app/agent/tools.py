@@ -25,6 +25,7 @@ from ..services.journey import journey_view
 from ..services.recovery import BASELINE_DAYS, recovery_view
 from ..services.today import today_view
 from ..services.training import training_view
+from . import science
 
 MAX_WINDOW_DAYS = 366
 
@@ -238,6 +239,11 @@ class TagEffectArgs(Args):
     metric: Metric = Field(description=METRIC_REF)
     lag_days: int = Field(1, ge=0, le=3, description="Compare the metric this many days after a tagged day (1 = the next day)")
     days: int = Field(180, ge=28, le=730, description="How far back to look")
+
+
+class ScienceArgs(Args):
+    query: str = Field(min_length=2, max_length=200, description="Topic in a few words, e.g. 'alcohol hrv', 'how many steps a day', 'acute chronic load ratio'")
+    n: int = Field(3, ge=1, le=5, description="How many entries to return")
 
 
 class ConvertArgs(Args):
@@ -695,6 +701,16 @@ def _convert(source: DataSource, today: date, value: float, from_unit: str, to_u
     return out
 
 
+def _lookup_science(source: DataSource, today: date, query: str, n: int) -> dict[str, Any]:
+    found = science.search(query, n)
+    if not found:
+        return {"results": [], "available_topics": science.topics(),
+                "note": "No vetted research on this in Signal's library. Say so; do not cite research from memory."}
+    return {"results": [{k: v for k, v in e.items() if k != "keywords"} for e in found],
+            "note": "Cite only these entries, as (first author, year). Population research describes groups, not this person; "
+                    "pair it with their own data and keep the evidence strength in view."}
+
+
 def _get_forecasts(source: DataSource, today: date) -> dict[str, Any]:
     if source.readonly:  # the demo athlete has no forecasts
         return {"items": []}
@@ -749,6 +765,10 @@ _TOOL_LIST = [
     Tool("convert", "Convert a number another tool returned into the unit the question asks for: km/mi/m, s/min/h, pace "
          "s_per_km/s_per_mi, kg/lb. Use it whenever the question names a unit the tools don't give (miles, minutes per mile, "
          "minutes instead of hours); quote its value, or clock for paces.", ConvertArgs, _convert),
+    Tool("lookup_science", "Vetted sports-science and sleep research from Signal's library: a claim, its evidence strength and "
+         "citation (e.g. alcohol and HRV, sleep need, caffeine timing, acute:chronic load, taper, steps and health, heat). Use it "
+         "for 'why', 'is this normal' or 'what does research say' questions, and to explain what a value means.",
+         ScienceArgs, _lookup_science),
 ]
 TOOLS: dict[str, Tool] = {t.name: t for t in _TOOL_LIST}
 
