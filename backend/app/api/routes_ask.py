@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import config, settings_store
 from ..database import connection
-from ..llm import agent
+from ..llm import agent, feedback
 from ..llm.anthropic_provider import verify_key
 from ..llm.base import Provider, ProviderUnavailable
 from ..llm.factory import get_provider
@@ -52,6 +52,12 @@ class HistoryItem(BaseModel):
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     history: list[HistoryItem] = Field(default_factory=list, max_length=12)  # 6 questions and answers; the agent uses the last 8
+
+
+class FeedbackRequest(BaseModel):
+    answer_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    rating: Literal["up", "down"]
+    comment: str | None = Field(default=None, max_length=500)
 
 
 class KeyRequest(BaseModel):
@@ -130,10 +136,25 @@ def ask_stream(payload: AskRequest, mode: Mode = "demo") -> StreamingResponse:
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@router.post("/ask/feedback")
+def ask_feedback(payload: FeedbackRequest) -> dict[str, Any]:
+    """Thumbs up / down on one answer, stored with its question and answer (looked up server-side by answer_id).
+    Like every other write, it needs the app password when one is set, and SIGNAL_DEMO_ONLY refuses it."""
+    try:
+        entry = feedback.record(payload.answer_id, payload.rating, payload.comment)
+    except OSError as exc:
+        logger.warning("could not write ask feedback", extra={"error_type": type(exc).__name__})
+        raise HTTPException(status_code=500, detail="Couldn't save the feedback.") from exc
+    if entry is None:
+        raise HTTPException(status_code=404, detail="That answer is too old to rate. Ask again and rate the new answer.")
+    return {"saved": True, "answer_id": payload.answer_id, "rating": payload.rating}
+
+
 @router.get("/llm/status")
 def status() -> dict[str, Any]:
     name = settings_store.llm_provider()
     out: dict[str, Any] = {"provider": name, "model": settings_store.llm_model(name) if name != "off" else None,
+                           "feedback": not config.demo_only(),  # a read-only public demo doesn't collect ratings
                            "anthropic_key_source": settings_store.anthropic_key_source(), "ollama_url": settings_store.ollama_url()}
     try:
         provider = get_provider()

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import time
+import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
@@ -21,7 +22,7 @@ from pydantic import ValidationError
 from .. import clock
 from ..agent.tools import TOOLS, compact, run_tool
 from ..observability import LOG_FILE, logger
-from . import followups, grounding, router, untrusted
+from . import feedback, followups, grounding, router, untrusted
 from .base import Provider, ToolResult, Turn, add_usage, prompt
 
 TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_timings.jsonl")))
@@ -265,11 +266,7 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, An
     elapsed_ms = (time.perf_counter() - started) * 1000
     latency_ms = round(elapsed_ms)
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))
-    log_timing({"provider": provider.name, "model": provider.model, "prompt_version": version, "mode": mode, "question": question,
-                "rounds": rounds, "kind": kind, "route": {"topics": plan.topics, "tools": len(plan.tools), "narrowed": plan.narrowed},
-                "verified": check.get("verified"), "repaired": check.get("repaired", False), "nudged": nudged, "latency_ms": latency_ms,
-                "summary": timings, "timeline": timeline})
-    return {
+    return _finish(mode, question, {
         "answer": answer,
         "kind": kind,
         "sources": sources,
@@ -284,7 +281,19 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, An
         "latency_ms": latency_ms,
         "timings": timings,
         "route": "narrowed" if plan.narrowed else "all_tools",
-    }
+    }, {"rounds": rounds, "route": {"topics": plan.topics, "tools": len(plan.tools), "narrowed": plan.narrowed},
+        "repaired": check.get("repaired", False), "nudged": nudged, "summary": timings, "timeline": timeline})
+
+
+def _finish(mode: str, question: str, result: dict[str, Any], log: dict[str, Any]) -> dict[str, Any]:
+    """Give the answer an id, log it with that id, and remember it so it can be rated."""
+    answer_id = uuid.uuid4().hex
+    log_timing({"answer_id": answer_id, "provider": result["provider"], "model": result["model"], "prompt_version": result["prompt_version"],
+                "mode": mode, "question": question, "kind": result["kind"], "verified": result["grounding"].get("verified"),
+                "latency_ms": result["latency_ms"], **log})
+    feedback.remember(answer_id, question=question, answer=result["answer"], kind=result["kind"], model=result["model"],
+                      provider=result["provider"], prompt_version=result["prompt_version"], mode=mode)
+    return {"answer_id": answer_id, **result}
 
 
 def _check(answer: str, evidence: list[Any], timeline: list[dict[str, Any]]) -> dict[str, Any]:
@@ -314,12 +323,11 @@ def _small_talk(question: str, mode: str, provider: Provider, reply: str, timeli
     elapsed_ms = (time.perf_counter() - started) * 1000
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))
     version = prompt_version()
-    log_timing({"provider": provider.name, "model": provider.model, "prompt_version": version, "mode": mode, "question": question,
-                "rounds": 0, "kind": "general", "route": "small_talk",
-                "verified": True, "repaired": False, "latency_ms": round(elapsed_ms), "summary": timings, "timeline": timeline})
-    return {"answer": reply, "kind": "general", "sources": [], "grounding": {"checked": 0, "unsupported": [], "verified": True},
-            "follow_ups": list(followups.STARTERS), "provider": provider.name, "model": provider.model, "prompt_version": version,
-            "privacy": provider.privacy, "rounds": 0, "usage": {}, "latency_ms": round(elapsed_ms), "timings": timings, "route": "small_talk"}
+    return _finish(mode, question, {
+        "answer": reply, "kind": "general", "sources": [], "grounding": {"checked": 0, "unsupported": [], "verified": True},
+        "follow_ups": list(followups.STARTERS), "provider": provider.name, "model": provider.model, "prompt_version": version,
+        "privacy": provider.privacy, "rounds": 0, "usage": {}, "latency_ms": round(elapsed_ms), "timings": timings, "route": "small_talk",
+    }, {"rounds": 0, "route": "small_talk", "repaired": False, "summary": timings, "timeline": timeline})
 
 
 def summarize_timeline(timeline: list[dict[str, Any]], latency_ms: float) -> dict[str, float]:

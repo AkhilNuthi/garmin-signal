@@ -10,6 +10,7 @@ const json = body => new Response(JSON.stringify(body), { status: 200, headers: 
 
 const ANSWER = {
   answer: 'Your sleep score averaged **70.0** last week, down 9.2% from 77.1.',
+  answer_id: 'a'.repeat(32),
   kind: 'data',
   follow_ups: ['And the week before?', 'How has my sleep score changed over the last 90 days?'],
   sources: [{ tool: 'compare_periods', args: { metric: 'sleep_score', window: 'last_week', extra: ['x'] }, ok: true }],
@@ -126,6 +127,27 @@ describe('AskPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /How did I sleep last week/ }))
     expect(await screen.findByText(/General knowledge — not from your data/)).toBeTruthy()
     expect(screen.queryByText(/Numbers verified/)).toBeNull()
+  })
+
+  it('sends a thumbs up, and a thumbs down with a comment', async () => {
+    const fetchMock = renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local', feedback: true })
+    fireEvent.click(await screen.findByRole('button', { name: /How did I sleep last week/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Good answer' }))
+    expect(await screen.findByText('Thanks for the feedback')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Bad answer' }))
+    fireEvent.change(screen.getByLabelText('What was wrong with this answer'), { target: { value: 'Wrong week' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(await screen.findByText('Thanks for the feedback')).toBeTruthy()
+    const sent = fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/ask/feedback')).map(([, init]) => JSON.parse(init.body))
+    expect(sent).toEqual([{ answer_id: 'a'.repeat(32), rating: 'up' }, { answer_id: 'a'.repeat(32), rating: 'down', comment: 'Wrong week' }])
+  })
+
+  it('hides feedback where the server does not collect it', async () => {
+    renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local', feedback: false })
+    await screen.findByText('Local · qwen3:8b')
+    fireEvent.click(screen.getByRole('button', { name: /How did I sleep last week/ }))
+    expect(await screen.findByText(/Numbers verified/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Good answer' })).toBeNull()
   })
 
   it('warns when answers are sent to Anthropic', async () => {

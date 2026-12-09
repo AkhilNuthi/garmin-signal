@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
-import { useAskStream, useLlmStatus } from '../../api/hooks.js'
+import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, ThumbsDown, ThumbsUp, TriangleAlert } from 'lucide-react'
+import { useAskFeedback, useAskStream, useLlmStatus } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { MiniMarkdown } from '../../components/MiniMarkdown.jsx'
 import { Button, Card, Pill, inputClass } from '../../components/ui/index.jsx'
@@ -99,7 +99,9 @@ function AskConversation() {
             </div>
           </div>
         )}
-        {turns.map((t, i) => <TurnView key={i} turn={t} onFollowUp={i === turns.length - 1 && !ask.isPending ? send : null} />)}
+        {turns.map((t, i) => (
+          <TurnView key={i} turn={t} feedback={s?.feedback !== false} onFollowUp={i === turns.length - 1 && !ask.isPending ? send : null} />
+        ))}
         <div ref={end} />
         <form className={styles.composer} onSubmit={e => { e.preventDefault(); send(question) }}>
           <input className={inputClass} value={question} maxLength={500} placeholder="Ask about your sleep, HRV, training, steps or journal…"
@@ -120,7 +122,7 @@ function ProviderPill({ status }) {
   return <Pill tone={status.privacy === 'local' ? 'good' : 'warn'} dot={status.reachable && !status.error ? 'var(--status-good)' : 'var(--status-warning)'}>{label}</Pill>
 }
 
-function TurnView({ turn, onFollowUp }) {
+function TurnView({ turn, feedback, onFollowUp }) {
   const { question, result, error, text, lookups = [], checking, draft } = turn
   const status = checking ? 'Double-checking the numbers…'
     : lookups.length ? `Looking up ${lookups[lookups.length - 1].replace(/_/g, ' ')}…` : 'Looking through your data…'
@@ -142,6 +144,7 @@ function TurnView({ turn, onFollowUp }) {
               ? <Pill tone="good"><CheckCircle2 size={11} /> Numbers verified{result.grounding.checked ? ` (${result.grounding.checked})` : ''}</Pill>
               : <Pill tone="warn" title={`Not found in the data: ${result.grounding.unsupported.join(', ')}`}><TriangleAlert size={11} /> Some numbers unverified</Pill>}
             <span className={page.muted}>{result.provider} · {result.model} · {(result.latency_ms / 1000).toFixed(1)} s</span>
+            {feedback && result.answer_id && <Feedback answerId={result.answer_id} />}
           </div>
           {result.sources.length > 0 && (
             <details className={styles.sources}>
@@ -163,5 +166,43 @@ function TurnView({ turn, onFollowUp }) {
         </div>
       )}
     </div>
+  )
+}
+
+const COMMENT_MAX = 500
+
+/** Thumbs up / down on one answer; a thumbs-down can say what was wrong. Stored locally in logs/ask_feedback.jsonl. */
+function Feedback({ answerId }) {
+  const save = useAskFeedback()
+  const [rating, setRating] = useState(null)
+  const [comment, setComment] = useState('')
+  const [sent, setSent] = useState(false)
+  const rate = value => {
+    setRating(value)
+    setSent(false)
+    if (value === 'up') save.mutate({ answerId, rating: 'up' }, { onSuccess: () => setSent(true) })
+  }
+  const sendDown = event => {
+    event.preventDefault()
+    save.mutate({ answerId, rating: 'down', comment: comment.trim() }, { onSuccess: () => setSent(true) })
+  }
+  return (
+    <span className={styles.feedback}>
+      <button type="button" className={styles.thumb} aria-label="Good answer" aria-pressed={rating === 'up'} onClick={() => rate('up')} disabled={save.isPending}>
+        <ThumbsUp size={13} />
+      </button>
+      <button type="button" className={styles.thumb} aria-label="Bad answer" aria-pressed={rating === 'down'} onClick={() => rate('down')} disabled={save.isPending}>
+        <ThumbsDown size={13} />
+      </button>
+      {rating === 'down' && !sent && (
+        <form className={styles.comment} onSubmit={sendDown}>
+          <input className={inputClass} value={comment} maxLength={COMMENT_MAX} placeholder="What was wrong? (optional)"
+            aria-label="What was wrong with this answer" onChange={e => setComment(e.target.value)} />
+          <Button type="submit" size="small" disabled={save.isPending}>Send</Button>
+        </form>
+      )}
+      {sent && <span className={page.muted} role="status">Thanks for the feedback</span>}
+      {save.isError && <span className={styles.error} role="alert">{save.error.message}</span>}
+    </span>
   )
 }
