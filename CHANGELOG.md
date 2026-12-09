@@ -12,6 +12,7 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 - **Friendlier answers:** concise by default, longer when explaining, with markdown (bold, lists, inline code, links) rendered safely. "Who are you / what can you do" gets an instant overview of what Signal can do.
 - **Answer feedback:** thumbs up / down (with an optional comment) on every Ask answer, saved with its question, answer, model and prompt version to `logs/ask_feedback.jsonl` (`POST /api/ask/feedback`). Every answer and timings line now has an `answer_id`. `scripts/feedback_to_evals.py` turns thumbs-down answers into draft eval items for review.
 - **Adversarial evals:** `evals/adversarial.jsonl` plants prompt injections in journal notes, tags and a workout name for one question at a time (`python -m evals.run --adversarial`).
+- **AI health** in Settings (`GET /api/ai/health`): questions, p50/p95 latency, verified and repair rates, writing speed (tokens/s) and thumbs up/down over 7, 30 or 90 days, by model and by prompt version, with the latest thumbs-down questions. Computed from Ask Signal's local logs.
 
 ### Security
 

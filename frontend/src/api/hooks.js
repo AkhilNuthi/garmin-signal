@@ -20,6 +20,7 @@ export const keys = {
   weather: (mode, days) => ['weather', mode, days],
   reports: mode => ['reports', mode],
   llmStatus: ['llm', 'status'],
+  aiHealth: days => ['llm', 'health', days],
   agentToken: ['agent', 'token'],
   explorer: (mode, ...rest) => ['explorer', mode, ...rest],
 }
@@ -150,6 +151,8 @@ export const useRegenerateReport = () =>
     request(`/api/reports/weekly/${weekStart}/regenerate`, { method: 'POST', params: { mode: 'live', use_model: useModel } }), ['reports'])
 
 export const useLlmStatus = () => useQuery({ queryKey: keys.llmStatus, queryFn: ({ signal }) => request('/api/llm/status', { signal }), staleTime: 30_000 })
+export const useAiHealth = (days = 7) =>
+  useQuery({ queryKey: keys.aiHealth(days), queryFn: ({ signal }) => request('/api/ai/health', { signal, params: { days } }), staleTime: 60_000 })
 export const useSaveAnthropicKey = () =>
   useLiveMutation(key => request('/api/llm/anthropic-key', { method: 'PUT', body: { key } }), ['settings', 'llm'])
 export const useClearAnthropicKey = () => useLiveMutation(() => request('/api/llm/anthropic-key', { method: 'DELETE' }), ['settings', 'llm'])
