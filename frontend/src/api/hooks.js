@@ -21,6 +21,7 @@ export const keys = {
   reports: mode => ['reports', mode],
   llmStatus: ['llm', 'status'],
   aiHealth: days => ['llm', 'health', days],
+  askMemory: ['llm', 'memory'],
   agentToken: ['agent', 'token'],
   explorer: (mode, ...rest) => ['explorer', mode, ...rest],
 }
@@ -178,20 +179,31 @@ export const useAsk = () => {
   return useMutation({ mutationFn: ({ question, history }) => request('/api/ask', { method: 'POST', body: { question, history }, params: { mode } }) })
 }
 
-/** Ask with a streamed reply: onEvent gets tool lookups, answer text as it's written, then { type: 'done', result }. */
+/** Ask with a streamed reply: onEvent gets tool lookups, answer text as it's written, then { type: 'done', result }.
+ * A retry of a wrong answer adds `hint` (what was wrong) and `retryOf` (its answer_id). */
 export const useAskStream = () => {
   const { mode } = useMode()
   return useMutation({
-    mutationFn: ({ question, history, onEvent }) =>
-      stream('/api/ask/stream', { body: { question, history }, params: { mode }, onEvent }),
+    mutationFn: ({ question, history, onEvent, hint, retryOf }) =>
+      stream('/api/ask/stream', { body: { question, history, ...(hint ? { hint, retry_of: retryOf } : {}) }, params: { mode }, onEvent }),
   })
 }
 
-/** Thumbs up / down on one answer: `{ answerId, rating: 'up' | 'down', comment? }`. */
-export const useAskFeedback = () => useMutation({
-  mutationFn: ({ answerId, rating, comment }) =>
-    request('/api/ask/feedback', { method: 'POST', body: { answer_id: answerId, rating, ...(comment ? { comment } : {}) } }),
-})
+/** Thumbs up / down on one answer: `{ answerId, rating: 'up' | 'down', comment? }`. Replies `{ learned, retry }`. */
+export const useAskFeedback = () => {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ answerId, rating, comment }) =>
+      request('/api/ask/feedback', { method: 'POST', body: { answer_id: answerId, rating, ...(comment ? { comment } : {}) } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.askMemory }),
+  })
+}
+
+/** What Ask learned from thumbs up: `{ enabled, count, examples: [{ id, phrasings, tools, strength, source }] }`. */
+export const useAskMemory = enabled =>
+  useQuery({ queryKey: keys.askMemory, queryFn: ({ signal }) => request('/api/ask/memory', { signal }), enabled, staleTime: 30_000 })
+export const useForgetExample = () => useLiveMutation(id => request(`/api/ask/memory/${encodeURIComponent(id)}`, { method: 'DELETE' }), ['llm'])
+export const useForgetAllExamples = () => useLiveMutation(() => request('/api/ask/memory', { method: 'DELETE' }), ['llm'])
 
 // --- Explorer ----------------------------------------------------------------------------------
 export const useExplorer = () => useModeQuery(mode => keys.explorer(mode, 'summary'), '/api/explorer')

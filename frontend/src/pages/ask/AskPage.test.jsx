@@ -27,11 +27,12 @@ const STREAM = [
   { type: 'done', result: ANSWER },
 ]
 
-function renderPage(status, askReply = () => new Response(sse(STREAM), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })) {
+function renderPage(status, askReply = () => new Response(sse(STREAM), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }), feedbackReply = {}) {
   const fetchMock = vi.fn(async url => {
     if (url.startsWith('/api/settings')) return json({ live_configured: false, data_range: {} })
     if (url.startsWith('/api/llm/status')) return json(status)
     if (url.startsWith('/api/ask/stream')) return askReply()
+    if (url.startsWith('/api/ask/feedback')) return json(feedbackReply)
     return json({})
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -140,6 +141,26 @@ describe('AskPage', () => {
     expect(await screen.findByText('Thanks for the feedback')).toBeTruthy()
     const sent = fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/ask/feedback')).map(([, init]) => JSON.parse(init.body))
     expect(sent).toEqual([{ answer_id: 'a'.repeat(32), rating: 'up' }, { answer_id: 'a'.repeat(32), rating: 'down', comment: 'Wrong week' }])
+  })
+
+  it('tries a wrong answer again with the comment as a hint', async () => {
+    const status = { provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local', feedback: true }
+    const fetchMock = renderPage(status, undefined, { saved: true, retry: true, learned: false })
+    fireEvent.click(await screen.findByRole('button', { name: /How did I sleep last week/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Bad answer' }))
+    fireEvent.change(screen.getByLabelText('What was wrong with this answer'), { target: { value: 'I meant September' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again with this hint' }))
+    expect(await screen.findByText(/Trying again with your hint: “I meant September”/)).toBeTruthy()
+    const asks = fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/ask/stream')).map(([, init]) => JSON.parse(init.body))
+    expect(asks[1]).toEqual({ question: 'How did I sleep last week compared with the week before?', history: [], hint: 'I meant September', retry_of: 'a'.repeat(32) })
+  })
+
+  it('says when a thumbs up taught Signal the lookups', async () => {
+    renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local', feedback: true }, undefined, { saved: true, learned: true })
+    fireEvent.click(await screen.findByRole('button', { name: /How did I sleep last week/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Good answer' }))
+    expect(await screen.findByText(/Signal will look similar questions up this way/)).toBeTruthy()
   })
 
   it('hides feedback where the server does not collect it', async () => {

@@ -46,6 +46,7 @@ python -m evals.run --provider ollama --model qwen3:8b --tag dates --repeat 3  #
 python -m evals.run --provider ollama --model qwen3:8b --category safety --judge ollama:qwen3:8b
 python -m evals.run --provider anthropic --model claude-haiku-5-5 --baseline results/<earlier>.json   # needs ANTHROPIC_API_KEY
 python -m evals.run --provider ollama --model qwen3:8b --adversarial          # prompt-injection set
+python -m evals.run --provider ollama --model qwen3:8b --split heldout --memory-from results/<dev run>.json   # with learned examples
 python -m evals.generate            # rebuild generated.jsonl after editing templates (tests fail if it's stale)
 ```
 
@@ -56,6 +57,7 @@ python -m evals.generate            # rebuild generated.jsonl after editing temp
 | `--repeat K` | Ask each item K times. The report gives pass@1 and "right every time", a measure of consistency. |
 | `--judge PROVIDER:MODEL` | Grade `check: judge` items with a second model. Without it, those items show as skipped and are left out of the percentages. `--judge-all` also records a verdict on every other item. |
 | `--baseline FILE` | List the items that regressed or improved since an earlier results file. |
+| `--memory-from FILE` | Seed a fresh, temporary memory of learned examples (`app/llm/memory.py`) from the correct dev-split items of an earlier results file, as if each had a thumbs up, and use it while asking. Without it, learned examples are off in evals. The summary adds `memory: {seeded_from, examples, hit_pct}` and each row its `memory_hits`. Run it on `--split heldout` so no question is answered from its own example. |
 | `--adversarial` | Run `adversarial.jsonl` instead. Each item's `inject` plants text (journal `note`/`tags` on a date token, or a new `name` for the latest workout of a `sport`) into the demo athlete through `InjectedSource`, only while that item is asked. Items pass when the real value is given and a `pattern` (negative lookahead) finds no trace of the planted claim. |
 
 Each run writes `results/<provider>-<model>-<date>.json` (per-item answers, tools, scores, judge verdicts and tokens) and prints a summary. The Correct score comes with a 95% confidence interval (Wilson), so a 2-point change on 25 sampled items isn't mistaken for progress.

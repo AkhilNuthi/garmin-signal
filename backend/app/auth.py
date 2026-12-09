@@ -140,7 +140,7 @@ throttle = LoginThrottle()
 
 # In demo-only mode (a public showcase) these are the only writes allowed, and these reads stay closed.
 _DEMO_ONLY_WRITES = frozenset({"/api/ask", "/api/ask/stream"})
-_DEMO_ONLY_CLOSED = ("/api/backup", "/api/logs", "/api/v1/", "/api/agent/", "/mcp")
+_DEMO_ONLY_CLOSED = ("/api/backup", "/api/logs", "/api/v1/", "/api/agent/", "/api/ask/memory", "/mcp")
 
 
 def demo_only_blocked(request: Request) -> bool:

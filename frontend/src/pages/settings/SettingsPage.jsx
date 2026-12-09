@@ -12,6 +12,7 @@ import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/for
 import { AiHealthCard } from './AiHealthCard.jsx'
 import { AssistantCard } from './AssistantCard.jsx'
 import { ForecastsCard } from './ForecastsCard.jsx'
+import { LearnedExamplesCard } from './LearnedExamplesCard.jsx'
 import page from '../page.module.css'
 import BackupCard from './BackupCard.jsx'
 import { PasswordCard } from './PasswordCard.jsx'
@@ -44,6 +45,7 @@ export default function SettingsPage() {
             <SyncCard settings={settings.data} />
             <ScheduleCard settings={settings.data} />
             <AssistantCard settings={settings.data} />
+            <LearnedExamplesCard settings={settings.data} />
             <AiHealthCard />
           </div>
           <div className={page.stackLg}>

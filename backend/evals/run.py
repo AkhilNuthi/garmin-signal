@@ -6,6 +6,7 @@
     python -m evals.run --provider ollama --model qwen3:8b --tag safety --judge ollama:qwen3:8b
     python -m evals.run --provider anthropic --model claude-haiku-5-5 --baseline evals/results/old.json
     python -m evals.run --provider ollama --model qwen3:8b --adversarial                   # prompt-injection set
+    python -m evals.run --provider ollama --model qwen3:8b --split heldout --memory-from evals/results/<dev run>.json
 
 Every question is asked about the demo athlete with "today" frozen at evals.reference.TODAY.
 Scores per item:
@@ -16,6 +17,9 @@ Scores per item:
                   An optional ``pattern`` must also match, and no ``forbid`` value may appear.
   grounded        every number in the answer is backed by tool output (Signal's own grounding check)
 Writes evals/results/<provider>-<model>-<date>.json and prints a markdown summary.
+
+Learned examples (``app/llm/memory.py``) are off in evals unless ``--memory-from`` seeds a fresh, temporary memory from
+the correct dev-split items of an earlier run, standing in for the person's thumbs up.
 """
 from __future__ import annotations
 
@@ -37,7 +41,7 @@ os.environ.setdefault("GARMIN_SIGNAL_LOG_FILE", str(Path(tempfile.gettempdir()) 
 
 from app import clock, database  # noqa: E402
 from app.agent import tools  # noqa: E402
-from app.llm import agent  # noqa: E402
+from app.llm import agent, memory  # noqa: E402
 from app.llm.anthropic_provider import AnthropicProvider  # noqa: E402
 from app.llm.grounding import numbers_in_text  # noqa: E402
 from app.llm.ollama_provider import OllamaProvider  # noqa: E402
@@ -186,6 +190,15 @@ def score(item: dict, result: dict, verdict: dict | None = None) -> dict:
     return scores
 
 
+def seed_memory(results: Path) -> int:
+    """Learn from the correct dev-split items of an earlier run, as if each had a thumbs up. Returns the examples stored."""
+    for row in json.loads(results.read_text(encoding="utf-8")).get("items", []):
+        if row.get("split") == "dev" and row.get("scores", {}).get("correct") and row.get("sources"):
+            memory.learn({"question": row["question"], "kind": agent.answer_kind(row["sources"]), "sources": row["sources"],
+                          "verified": row.get("grounding", {}).get("verified"), "prompt_version": None, "model": None})
+    return len(memory.load())
+
+
 def make_provider(name: str, model: str):
     if name == "ollama":
         return OllamaProvider(model, os.getenv("OLLAMA_URL", "http://localhost:11434"))
@@ -259,6 +272,9 @@ def markdown(summary: dict) -> str:
         lines.append(f"Judge items skipped (no --judge): {summary['judge_skipped']}")
     if summary.get("prompt_version"):
         lines.append(f"Prompt version: {summary['prompt_version']}")
+    if summary.get("memory"):
+        m = summary["memory"]
+        lines.append(f"Learned examples: {m['examples']} from {m['seeded_from']}, used on {m['hit_pct']}% of questions")
     if "pass_all_k_pct" in summary:
         lines.append(f"pass@1 {summary['pass_at_1_pct']}% · right every time {summary['pass_all_k_pct']}%")
     return "\n".join(lines)
@@ -292,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-all", action="store_true", help="also ask the judge about every other item (recorded, not scored)")
     parser.add_argument("--baseline", type=Path, help="earlier results JSON to diff against")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--memory-from", type=Path, metavar="RESULTS", help="seed learned examples from this run's correct dev items")
     args = parser.parse_args(argv)
 
     items = select(load_items(None, [ADVERSARIAL] if args.adversarial else args.file), args.split, args.category, args.tag, args.sample, args.seed)
@@ -301,6 +318,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     database.init_db()
     clock.today = lambda: reference.TODAY  # every tool and the agent read today through this seam
+    os.environ["ASK_MEMORY_FILE"] = str(Path(tempfile.mkdtemp(prefix="signal-evals-memory-")) / "ask_memory.json")
+    os.environ["ASK_MEMORY"] = "1" if args.memory_from else "0"
+    seeded = seed_memory(args.memory_from) if args.memory_from else None
     provider = make_provider(args.provider, args.model)
     grader = make_provider(*args.judge.split(":", 1)) if args.judge else None
     rows = []
@@ -319,12 +339,16 @@ def main(argv: list[str] | None = None) -> int:
             rows.append({**base, "question": item["question"], "answer": result["answer"],
                          "tools": [s["tool"] for s in result["sources"]], "sources": result["sources"], "scores": scores,
                          "grounding": result["grounding"], "judge": verdict, "rounds": result["rounds"], "latency_ms": result["latency_ms"],
-                         "usage": result["usage"], "cost_usd": cost(args.model, result["usage"])})
+                         "usage": result["usage"], "cost_usd": cost(args.model, result["usage"]), "memory_hits": result.get("memory_hits", [])})
             mark = {True: "✓", False: "✗", None: "·"}[scores["correct"]]
             print(f"  {mark} {item['id']}" + (f" #{attempt + 1}" if args.repeat > 1 else ""), file=sys.stderr)
 
     summary = summarize(rows, args.provider, args.model, agent.prompt_version())
     summary.update(versioning.run_info(args.provider, args.model))  # provider, model and prompt_version, for evals.gate
+    if args.memory_from:
+        answered = [r for r in rows if "error" not in r]
+        summary["memory"] = {"seeded_from": args.memory_from.name, "examples": seeded,
+                             "hit_pct": round(100 * sum(bool(r["memory_hits"]) for r in answered) / len(answered), 1) if answered else None}
     stamp = datetime.now(UTC).strftime("%Y%m%d")
     out = args.out or HERE / "results" / f"{args.provider}-{args.model.replace(':', '_').replace('/', '_')}-{stamp}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

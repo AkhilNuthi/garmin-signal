@@ -19,10 +19,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .. import clock
+from .. import clock, config, settings_store
 from ..agent.tools import TOOLS, compact, run_tool
 from ..observability import LOG_FILE, logger
-from . import feedback, followups, grounding, router, untrusted
+from . import feedback, followups, grounding, memory, router, untrusted
 from .base import Provider, ToolResult, Turn, add_usage, prompt
 
 TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_timings.jsonl")))
@@ -43,6 +43,7 @@ NUDGE = ("This question is about the person's own data, but you answered without
 # Earlier turns sent with a question: enough for follow-ups ("and the week before?") without crowding out the tools.
 HISTORY_ITEMS = 8
 HISTORY_CHARS = 600
+HINT_CHARS = 300
 
 
 def prompt_version(system: str | None = None) -> str:
@@ -98,7 +99,8 @@ def _lookups(sources: list[dict[str, Any]]) -> str:
     return "; ".join(calls)
 
 
-def _question_message(question: str, mode: str, today: date, history: list[dict[str, Any]]) -> str:
+def _question_message(question: str, mode: str, today: date, history: list[dict[str, Any]],
+                      examples: list[dict[str, Any]] | None = None, hint: str | None = None) -> str:
     who = "the demo athlete (synthetic data)" if mode == "demo" else "the person's own synced data"
     lines = [f"Today is {today:%A} {today.isoformat()}. The data is {who}.",
              "Date ranges for common phrases (weeks run Monday to Sunday). For tools that take a range, pass the window name "
@@ -113,8 +115,25 @@ def _question_message(question: str, mode: str, today: date, history: list[dict[
                 lines.append(f"A: {_clip(h['text'], HISTORY_CHARS)}")
                 if h.get("sources"):
                     lines.append(f"   (looked up: {_lookups(h['sources'])})")
+    if examples:
+        lines.append(memory.prompt_block(examples))
     lines.append(f"Question: {question}")
+    if hint:
+        lines.append(f'The previous answer was wrong; the user said: "{hint}"')
     return "\n".join(lines)
+
+
+def clean_hint(hint: str | None) -> str | None:
+    """The person's note on a wrong answer, as one line of plain text; instruction-like text is removed like any free text."""
+    text = " ".join((hint or "").replace('"', "'").split())[:HINT_CHARS]
+    return untrusted.clean_text(text)[0] if text else None
+
+
+def memory_on(plan: router.Route) -> bool:
+    """Retrieval runs for data questions, when switched on; never for general ones ("how many steps is healthy?") or in a
+    public demo. A data topic without "my" ("steps the week before last?") counts: the router's about_data is stricter."""
+    data = plan.about_data or (any(t != "research" for t in plan.topics) and "research" not in plan.topics)
+    return data and not config.demo_only() and settings_store.ask_memory_enabled()
 
 
 class _Timed:
@@ -200,10 +219,13 @@ def _drive(session: Any, turn: Turn, mode: str, sources: list, evidence: list, u
 
 
 def ask(question: str, mode: str, provider: Provider, history: list[dict[str, Any]] | None = None,
-        on_event: Emit | None = None) -> dict[str, Any]:
+        on_event: Emit | None = None, hint: str | None = None, retry_of: str | None = None) -> dict[str, Any]:
     """Answer ``question``. ``on_event`` (optional) receives progress as it happens: ``{"type": "tool", ...}`` when a
     lookup starts, ``{"type": "text", "delta": ...}`` as the answer is written, and ``{"type": "reset"}`` when text
-    shown so far should be discarded (it preceded a tool call, or the answer is being corrected)."""
+    shown so far should be discarded (it preceded a tool call, or the answer is being corrected).
+
+    ``hint`` retries a wrong answer (``retry_of``) with the person's note on what was wrong. Lookups from answers they
+    rated up for similar questions (``memory``) go into the question message, never the cached system prompt."""
     started = time.perf_counter()
     today = clock.today()
     timeline: list[dict[str, Any]] = []
@@ -218,8 +240,12 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, An
     sources: list[dict[str, Any]] = []
     evidence: list[Any] = [question]
     usage: dict[str, int] = {}
+    hits = memory.safe(memory.search, question, default=[]) if memory_on(plan) else []
+    if hits:
+        timeline.append({"step": "memory", "hits": [e["id"] for e in hits]})
+        memory.safe(memory.mark_used, [e["id"] for e in hits])
 
-    turn = session.send_user(_question_message(question, mode, today, history or []))
+    turn = session.send_user(_question_message(question, mode, today, history or [], hits, clean_hint(hint)))
     add_usage(usage, turn.usage)
     turn, left = _drive(session, turn, mode, sources, evidence, usage, MAX_ROUNDS)
     rounds = MAX_ROUNDS - left
@@ -281,18 +307,25 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, An
         "latency_ms": latency_ms,
         "timings": timings,
         "route": "narrowed" if plan.narrowed else "all_tools",
+        "memory_hits": [e["id"] for e in hits],
     }, {"rounds": rounds, "route": {"topics": plan.topics, "tools": len(plan.tools), "narrowed": plan.narrowed},
-        "repaired": check.get("repaired", False), "nudged": nudged, "summary": timings, "timeline": timeline})
+        "repaired": check.get("repaired", False), "nudged": nudged, "summary": timings, "timeline": timeline},
+        followup=bool(history) and len(question.split()) <= 6, retry_of=retry_of)
 
 
-def _finish(mode: str, question: str, result: dict[str, Any], log: dict[str, Any]) -> dict[str, Any]:
-    """Give the answer an id, log it with that id, and remember it so it can be rated."""
+def _finish(mode: str, question: str, result: dict[str, Any], log: dict[str, Any], followup: bool = False,
+            retry_of: str | None = None) -> dict[str, Any]:
+    """Give the answer an id, log it with that id, and remember it so it can be rated (and its lookups learned)."""
     answer_id = uuid.uuid4().hex
+    neutralised = sum(s.get("neutralised", 0) for s in log.get("timeline", []))
+    about = {"question": question, "kind": result["kind"], "verified": result["grounding"].get("verified"),
+             "sources": [{k: s.get(k) for k in ("tool", "args", "ok")} for s in result["sources"]],
+             "memory_hits": result.get("memory_hits", []), "neutralised": neutralised, "followup": followup,
+             **({"retry_of": retry_of} if retry_of else {})}
     log_timing({"answer_id": answer_id, "provider": result["provider"], "model": result["model"], "prompt_version": result["prompt_version"],
-                "mode": mode, "question": question, "kind": result["kind"], "verified": result["grounding"].get("verified"),
-                "latency_ms": result["latency_ms"], **log})
-    feedback.remember(answer_id, question=question, answer=result["answer"], kind=result["kind"], model=result["model"],
-                      provider=result["provider"], prompt_version=result["prompt_version"], mode=mode)
+                "mode": mode, **about, "latency_ms": result["latency_ms"], **log})
+    feedback.remember(answer_id, answer=result["answer"], model=result["model"], provider=result["provider"],
+                      prompt_version=result["prompt_version"], mode=mode, **about)
     return {"answer_id": answer_id, **result}
 
 
@@ -327,6 +360,7 @@ def _small_talk(question: str, mode: str, provider: Provider, reply: str, timeli
         "answer": reply, "kind": "general", "sources": [], "grounding": {"checked": 0, "unsupported": [], "verified": True},
         "follow_ups": list(followups.STARTERS), "provider": provider.name, "model": provider.model, "prompt_version": version,
         "privacy": provider.privacy, "rounds": 0, "usage": {}, "latency_ms": round(elapsed_ms), "timings": timings, "route": "small_talk",
+        "memory_hits": [],
     }, {"rounds": 0, "route": "small_talk", "repaired": False, "summary": timings, "timeline": timeline})
 
 

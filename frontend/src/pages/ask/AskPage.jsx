@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, ThumbsDown, ThumbsUp, TriangleAlert } from 'lucide-react'
+import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, RotateCcw, SendHorizontal, Sparkles, ThumbsDown, ThumbsUp, TriangleAlert } from 'lucide-react'
 import { useAskFeedback, useAskStream, useLlmStatus } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { MiniMarkdown } from '../../components/MiniMarkdown.jsx'
@@ -49,11 +49,12 @@ function AskConversation() {
   const last = turns[turns.length - 1]
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [turns.length, ask.isPending, last?.text?.length])
 
-  const send = text => {
+  // A retry asks the same question again with the person's hint, in the conversation as it was before the wrong answer.
+  const send = (text, retry = null) => {
     const q = text.trim()
     if (!q || ask.isPending) return
-    const history = conversationHistory(turns)
-    setTurns(ts => [...ts, { question: q, text: '', lookups: [] }])
+    const history = conversationHistory(retry ? turns.slice(0, retry.index) : turns)
+    setTurns(ts => [...ts, { question: q, text: '', lookups: [], hint: retry?.hint }])
     setQuestion('')
     const update = change => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, ...change(t) } : t)))
     const onEvent = event => {
@@ -64,7 +65,7 @@ function AskConversation() {
       else if (event.type === 'done') update(() => ({ result: event.result }))
       else if (event.type === 'error') update(() => ({ error: new Error(event.detail) }))
     }
-    ask.mutate({ question: q, history, onEvent }, { onError: error => update(() => ({ error })) })
+    ask.mutate({ question: q, history, onEvent, hint: retry?.hint, retryOf: retry?.answerId }, { onError: error => update(() => ({ error })) })
   }
 
   const s = status.data
@@ -100,7 +101,8 @@ function AskConversation() {
           </div>
         )}
         {turns.map((t, i) => (
-          <TurnView key={i} turn={t} feedback={s?.feedback !== false} onFollowUp={i === turns.length - 1 && !ask.isPending ? send : null} />
+          <TurnView key={i} turn={t} feedback={s?.feedback !== false} onFollowUp={i === turns.length - 1 && !ask.isPending ? send : null}
+            onRetry={ask.isPending ? null : hint => send(t.question, { hint, answerId: t.result.answer_id, index: i })} />
         ))}
         <div ref={end} />
         <form className={styles.composer} onSubmit={e => { e.preventDefault(); send(question) }}>
@@ -129,13 +131,14 @@ function ProviderPill({ status }) {
   )
 }
 
-function TurnView({ turn, feedback, onFollowUp }) {
-  const { question, result, error, text, lookups = [], checking, draft } = turn
+function TurnView({ turn, feedback, onFollowUp, onRetry }) {
+  const { question, result, error, text, lookups = [], checking, draft, hint } = turn
   const status = checking ? 'Double-checking the numbers…'
     : lookups.length ? `Looking up ${lookups[lookups.length - 1].replace(/_/g, ' ')}…` : 'Looking through your data…'
   return (
     <div className={styles.turn}>
       <div className={styles.question}>{question}</div>
+      {hint && <div className={`${page.small} ${page.muted}`}>Trying again with your hint: “{hint}”</div>}
       {!result && !error && (text || draft) && (
         <div className={`${styles.answer} ${text ? '' : styles.draft}`}><MiniMarkdown text={text || draft} className={styles.markdown} /></div>
       )}
@@ -151,7 +154,7 @@ function TurnView({ turn, feedback, onFollowUp }) {
               ? <Pill tone="good"><CheckCircle2 size={11} /> Numbers verified{result.grounding.checked ? ` (${result.grounding.checked})` : ''}</Pill>
               : <Pill tone="warn" title={`Not found in the data: ${result.grounding.unsupported.join(', ')}`}><TriangleAlert size={11} /> Some numbers unverified</Pill>}
             <span className={page.muted}>{result.provider} · {result.model} · {(result.latency_ms / 1000).toFixed(1)} s</span>
-            {feedback && result.answer_id && <Feedback answerId={result.answer_id} />}
+            {feedback && result.answer_id && <Feedback answerId={result.answer_id} onRetry={onRetry} />}
           </div>
           {result.sources.length > 0 && (
             <details className={styles.sources}>
@@ -178,20 +181,21 @@ function TurnView({ turn, feedback, onFollowUp }) {
 
 const COMMENT_MAX = 500
 
-/** Thumbs up / down on one answer; a thumbs-down can say what was wrong. Stored locally in logs/ask_feedback.jsonl. */
-function Feedback({ answerId }) {
+/** Thumbs up / down on one answer; a thumbs-down can say what was wrong, and then try again with that as a hint.
+ * Stored locally in logs/ask_feedback.jsonl; a thumbs up may teach Ask the answer's lookups. */
+function Feedback({ answerId, onRetry }) {
   const save = useAskFeedback()
   const [rating, setRating] = useState(null)
   const [comment, setComment] = useState('')
-  const [sent, setSent] = useState(false)
+  const [sent, setSent] = useState(null)
   const rate = value => {
     setRating(value)
-    setSent(false)
-    if (value === 'up') save.mutate({ answerId, rating: 'up' }, { onSuccess: () => setSent(true) })
+    setSent(null)
+    if (value === 'up') save.mutate({ answerId, rating: 'up' }, { onSuccess: setSent })
   }
   const sendDown = event => {
     event.preventDefault()
-    save.mutate({ answerId, rating: 'down', comment: comment.trim() }, { onSuccess: () => setSent(true) })
+    save.mutate({ answerId, rating: 'down', comment: comment.trim() }, { onSuccess: setSent })
   }
   return (
     <span className={styles.feedback}>
@@ -208,7 +212,10 @@ function Feedback({ answerId }) {
           <Button type="submit" size="small" disabled={save.isPending}>Send</Button>
         </form>
       )}
-      {sent && <span className={page.muted} role="status">Thanks for the feedback</span>}
+      {sent && <span className={page.muted} role="status">{sent.learned ? 'Thanks. Signal will look similar questions up this way.' : 'Thanks for the feedback'}</span>}
+      {sent?.retry && onRetry && (
+        <Button size="small" icon={RotateCcw} onClick={() => onRetry(comment.trim())}>Try again with this hint</Button>
+      )}
       {save.isError && <span className={styles.error} role="alert">{save.error.message}</span>}
     </span>
   )

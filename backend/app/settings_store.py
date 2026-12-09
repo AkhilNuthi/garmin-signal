@@ -221,6 +221,18 @@ def ollama_url() -> str:
     return (os.getenv("OLLAMA_URL", "").strip() or "http://127.0.0.1:11434").rstrip("/")
 
 
+DEFAULT_ASK_MEMORY = False  # see "Learning from feedback" in docs/AI_ARCHITECTURE.md for the eval behind this
+
+
+def ask_memory_enabled() -> bool:
+    """Whether Ask reuses lookups from answers you rated up. ASK_MEMORY in the environment wins over the setting."""
+    env = os.getenv("ASK_MEMORY", "").strip().lower()
+    if env:
+        return env in ("1", "true", "yes", "on")
+    saved = _preference("ask_memory_enabled")
+    return saved if isinstance(saved, bool) else DEFAULT_ASK_MEMORY
+
+
 def weather_enabled() -> bool:
     return _preference("weather_enabled") is True
 
