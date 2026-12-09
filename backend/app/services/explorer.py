@@ -208,6 +208,47 @@ def tiles_view(state: dict[str, Any], *, today: date, zones: list[dict[str, Any]
     }
 
 
+def in_period(day: str, since: str | None, until: str | None) -> bool:
+    return (since is None or day >= since) and (until is None or day <= until)
+
+
+def period_view(tracks: list[dict[str, Any]], full: dict[str, Any], *, since: str | None, until: str | None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Explorer state for the tracks recorded in [since, until], and its totals.
+
+    ``tiles`` counts tiles touched in the period; ``new_tiles`` those whose first visit ever falls in it.
+    """
+    state = build([t for t in tracks if in_period(t["start_date"], since, until)])
+    keys = set(state["tiles"])
+    totals = {"since": since, "until": until, "tiles": len(keys), "max_square": T.max_square(keys)["size"],
+              "cluster": len(T.cluster(keys)), "gps_activities": len(state["activities"]),
+              "new_tiles": sum(1 for t in keys if t in full["tiles"] and in_period(full["tiles"][t]["first_date"], since, until))}
+    return state, totals
+
+
+RECORD_IDS = ("fastest_pace", "longest_run", "most_climbing")
+
+
+def route_records(activities: list[dict[str, Any]], tracks: list[dict[str, Any]], *, since: str | None = None,
+                  until: str | None = None) -> list[dict[str, Any]]:
+    """Personal records that have a GPS route: fastest 5 km+ run pace, longest run, most climbing, and the longest
+    activity of every other sport with a distance. Built on ``training.personal_records``."""
+    from .training import personal_records
+
+    tracked = {str(t["activity_id"]) for t in tracks}
+    pool = [a for a in activities if str(a["activity_id"]) in tracked and in_period(a["start_date"], since, until)]
+    names = {str(a["activity_id"]): a for a in pool}
+    records = [r for r in personal_records(pool) if r["id"] in RECORD_IDS]
+    records.sort(key=lambda r: RECORD_IDS.index(r["id"]))
+    for sport in sorted({a["sport"] for a in pool} - {"Run"}):
+        far = [a for a in pool if a["sport"] == sport and a.get("distance_meters")]
+        if far:
+            top = max(far, key=lambda a: a["distance_meters"])
+            records.append({"id": f"longest_{sport.lower()}", "title": f"Longest {sport.lower()}", "value": round(top["distance_meters"] / 1000, 2),
+                            "unit": "km", "date": top["start_date"], "activity_id": top["activity_id"]})
+    return [{**r, "activity_id": str(r["activity_id"]), "sport": names[str(r["activity_id"])]["sport"],
+             "name": names[str(r["activity_id"])].get("name")} for r in records]
+
+
 # --- geometry ---------------------------------------------------------------------------------
 
 def trim_privacy(segments: list[list[Point]], zones: list[dict[str, Any]]) -> list[list[Point]]:
@@ -238,10 +279,11 @@ def geometry(track: dict[str, Any], zones: list[dict[str, Any]], tolerance_m: fl
     return [[[lon, lat] for lat, lon in s] for s in trim_privacy(segments, zones)]
 
 
-def heatmap(tracks: list[dict[str, Any]], zones: list[dict[str, Any]], *, sport: str | None = None, since: str | None = None) -> dict[str, Any]:
+def heatmap(tracks: list[dict[str, Any]], zones: list[dict[str, Any]], *, sport: str | None = None, since: str | None = None,
+            until: str | None = None) -> dict[str, Any]:
     lines = []
     for t in tracks:
-        if (sport and t["sport"] != sport) or (since and t["start_date"] < since):
+        if (sport and t["sport"] != sport) or not in_period(t["start_date"], since, until):
             continue
         for coords in geometry(t, zones, HEATMAP_TOLERANCE_M):
             lines.append({"activity_id": str(t["activity_id"]), "sport": t["sport"], "date": t["start_date"], "coords": coords})

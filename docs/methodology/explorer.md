@@ -33,6 +33,11 @@ These are geometric definitions used by the community "explorer tiles" game, com
 - **Distances** are straight lines (haversine) from the origin to tile centres, rounded to 0.1 km, with an 8-point compass direction. Real routes are longer.
 - Tiles touching a privacy zone are never targets.
 
+## Records and periods
+
+- **Records on the map** reuse the Training page's personal records (`training.personal_records`) over activities that have a GPS track: fastest pace on a run of 5 km or more, longest run, most climbing, plus the longest activity (by distance) of every other sport with a route. Picking one draws its privacy-trimmed track.
+- **Year / month filter:** the map, tile layer, records and the four headline numbers switch to the tracks recorded in that period. The tiles are rebuilt from those tracks alone, so *tiles visited*, max square and cluster describe the period on its own; *first time* counts tiles whose first visit ever falls in it. Weekly momentum, milestones and targets stay all-time.
+
 ## Unlock replay
 
 The map can replay itself: a scrubber runs from the first tile's first-visit date to the newest, and on each day shows only tiles first visited by then (those from the last 14 days glow) and the routes recorded by then. The running count adds tiles hidden by privacy zones by their first-visit date alone, so it ends at the true total. The square drawn during a replay is recomputed in the browser from the tiles shown, so with privacy zones it can be smaller than the real max square. Play takes about ten seconds whatever the span; with *prefers-reduced-motion* it moves in a dozen steps instead and nothing pulses.
