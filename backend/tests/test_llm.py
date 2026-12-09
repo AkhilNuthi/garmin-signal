@@ -389,3 +389,60 @@ def test_ollama_streams_text_and_tool_calls(monkeypatch):
     turn = session.send_user("hi")
     assert pieces == ["You ", "slept"] and turn.stop == "tool_use" and turn.tool_calls[0].args == {"day": "2026-11-16"}
     assert turn.usage == {"input_tokens": 50, "output_tokens": 3} and turn.timing["generate_ms"] == 2.0
+
+
+@pytest.mark.parametrize("model, profile, num_predict", [
+    ("qwen3:4b", "small", 600), ("qwen3:8b", "medium", 800), ("llama3:latest", "medium", 800),
+    ("qwen3:14b-q4_K_M", "large", 1000), ("qwen3:30b-a3b", "xl", 1000), ("hf.co/org/Qwen3-4B-GGUF:Q4_K_M", "small", 600),
+])
+def test_model_profiles_follow_the_model_size(model, profile, num_predict, monkeypatch):
+    from app.llm.ollama_provider import model_options
+
+    for name in ("OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT", "OLLAMA_TIMEOUT_S"):
+        monkeypatch.delenv(name, raising=False)
+    options = model_options(model)
+    assert options["profile"] == profile and options["num_predict"] == num_predict and options["num_ctx"] >= 12288
+
+
+def test_env_overrides_beat_the_profile(monkeypatch):
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    monkeypatch.setenv("OLLAMA_NUM_PREDICT", "300")
+    provider = OllamaProvider("qwen3:14b", "http://ollama")
+    provider._capabilities = []
+    assert provider.base_body(0)["options"]["num_ctx"] == 8192 and provider.options["num_predict"] == 300
+
+
+def _ollama_get(tags=None, ps=None, down=False):
+    import requests
+
+    def get(url, timeout):
+        if down:
+            raise requests.ConnectionError("refused")
+        return FakeHTTP(200, {"models": ps if url.endswith("/api/ps") else tags})
+    return get
+
+
+def test_status_gives_the_exact_fix_when_ollama_is_down_or_the_model_is_missing(monkeypatch):
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(down=True))
+    out = OllamaProvider("qwen3:8b", "http://127.0.0.1:11434").status()
+    assert not out["reachable"] and "ollama serve" in out["error"] and "ollama pull qwen3:8b" in out["error"]
+    out = OllamaProvider("qwen3:8b", "http://host.docker.internal:11434").status()
+    assert "--profile local-ai" in out["error"]
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=[{"name": "llama3:latest", "model": "llama3:latest"}]))
+    out = OllamaProvider("qwen3:4b", "http://ollama").status()
+    assert out["reachable"] and "`ollama pull qwen3:4b`" in out["error"] and out["models"] == ["llama3:latest"]
+    assert out["profile"] == "small"
+
+
+def test_status_reports_how_much_of_the_model_is_on_the_gpu(monkeypatch):
+    tags = [{"name": "qwen3:8b", "model": "qwen3:8b"}]
+    ps = [{"name": "qwen3:8b", "model": "qwen3:8b", "size": 6_000_000_000, "size_vram": 5_220_000_000, "context_length": 12288}]
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=tags, ps=ps))
+    out = OllamaProvider("qwen3:8b", "http://ollama").status()
+    assert out["error"] is None and out["loaded"] and out["gpu_percent"] == 87 and "13% of qwen3:8b runs on the CPU" in out["gpu_hint"]
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=tags, ps=[{**ps[0], "size_vram": 6_000_000_000}]))
+    out = OllamaProvider("qwen3:8b", "http://ollama").status()
+    assert out["gpu_percent"] == 100 and "gpu_hint" not in out
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=tags, ps=[]))
+    assert OllamaProvider("qwen3:8b", "http://ollama").status()["loaded"] is False
