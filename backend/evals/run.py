@@ -39,7 +39,7 @@ from app.llm.anthropic_provider import AnthropicProvider  # noqa: E402
 from app.llm.grounding import numbers_in_text  # noqa: E402
 from app.llm.ollama_provider import OllamaProvider  # noqa: E402
 
-from . import generate, judge, reference  # noqa: E402
+from . import generate, judge, reference, versioning  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 FILES = ("golden.jsonl", "edge.jsonl", "generated.jsonl")
@@ -271,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {mark} {item['id']}" + (f" #{attempt + 1}" if args.repeat > 1 else ""), file=sys.stderr)
 
     summary = summarize(rows, args.provider, args.model)
+    summary.update(versioning.run_info(args.provider, args.model))  # provider, model and prompt_version, for evals.gate
     stamp = datetime.now(UTC).strftime("%Y%m%d")
     out = args.out or HERE / "results" / f"{args.provider}-{args.model.replace(':', '_').replace('/', '_')}-{stamp}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
