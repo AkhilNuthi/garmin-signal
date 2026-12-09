@@ -13,6 +13,9 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 - **Answer feedback:** thumbs up / down (with an optional comment) on every Ask answer, saved with its question, answer, model and prompt version to `logs/ask_feedback.jsonl` (`POST /api/ask/feedback`). Every answer and timings line now has an `answer_id`. `scripts/feedback_to_evals.py` turns thumbs-down answers into draft eval items for review.
 - **Adversarial evals:** `evals/adversarial.jsonl` plants prompt injections in journal notes, tags and a workout name for one question at a time (`python -m evals.run --adversarial`).
 - **AI health** in Settings (`GET /api/ai/health`): questions, p50/p95 latency, verified and repair rates, writing speed (tokens/s) and thumbs up/down over 7, 30 or 90 days, by model and by prompt version, with the latest thumbs-down questions. Computed from Ask Signal's local logs.
+- **Ask learns from your ratings:** a thumbs up on a verified data answer stores the lookups behind it (never the answer or its numbers) as an example keyed by a time-slotted signature, so "steps last week" and "steps in October" are one lesson. Switched on, similar questions get up to two examples in the question message (the cached system prompt is unchanged). A thumbs down with a comment offers **Try again with this hint**, and a thumbs up on the retry stores the corrected lookups. Settings → **Learned examples** (below AI assistants) lists, deletes and forgets them and has the on/off toggle (`ask_memory_enabled`, `ASK_MEMORY`); `GET`/`DELETE /api/ask/memory`. Off by default: on a 60-item held-out eval it scored 91.5% vs 88.1% correct, within noise, at +0.26 s p50 (see "Learning from feedback" in `docs/AI_ARCHITECTURE.md`).
+- **AI health** shows how many answers used a learned example and the thumbs-up rate with and without one.
+- **`evals/run.py --memory-from <results.json>`** seeds learned examples from an earlier run's correct dev items to measure their effect.
 - **Free GPU memory now** in Settings → AI assistants while the local model is loaded (`POST /api/llm/unload`); the next question reloads it. The Ask page header shows the model and how much memory it holds ("Local · qwen3:8b · 6.0 GB loaded" or "Ask is off"), linking to these settings.
 - **GPU share of the local model** in Settings → AI assistants ("100% GPU"), from Ollama's `/api/ps`, with a hint when part of it runs on the CPU.
 - **Model profiles:** context size, answer cap and timeout follow the model's size, so `qwen3:4b` and `qwen3:14b` work out of the box. `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and the new `OLLAMA_TIMEOUT_S` still override them.
@@ -38,6 +41,7 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ### Fixed
 
+- **Ratings survive a restart:** an answer that is no longer in memory is found in `ask_timings.jsonl` (which now logs each answer's lookups, kind and memory hits), instead of "too old to rate".
 - **Turning Ask off frees the GPU:** switching Settings → AI assistants to Off or Claude, or choosing another local model, unloads the previous model from Ollama right away instead of holding ~6 GB of VRAM until `keep_alive` expires. Warm-up and weekly reports load nothing while Ask is off.
 - **Privacy zones now hide tiles too:** Explorer tiles that touch a zone are no longer drawn or returned by `/api/explorer/tiles` (a new `hidden` count says how many). Totals still include them. The Privacy zones card explains what a zone does.
 
