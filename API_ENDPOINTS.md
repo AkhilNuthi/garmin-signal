@@ -158,7 +158,7 @@ GPS tracks, tiles and maps stay in the local database and are served only on the
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/explorer?mode=` | Totals (tiles, max square, cluster, new in 7/30 days), next milestone with ETA, next-square gap, 12 weeks of new tiles, recent new-ground activities, `methodology`. |
-| `GET` | `/api/explorer/tiles?mode=` | Every visited zoom-14 tile (`x`, `y`, `first_date`, `visits`, `cluster`, `new`), the max square and the next-square gap tiles. Tiles touching a privacy zone are left out of `tiles` and `gap.missing`; `hidden` counts them and `hidden_dates` gives only their first-visit dates, for the replay's running count (totals still include them). |
+| `GET` | `/api/explorer/tiles?mode=` | Every visited zoom-14 tile (`x`, `y`, `first_date`, `visits`, `cluster`, `new`), the max square and the next-square gap tiles. Tiles touching a privacy zone are left out of `tiles` and `gap.missing`; `hidden` counts them and `hidden_dates` gives only their first-visit dates, for the replay's running count (totals still include them). `targets`: `origin` (`home`, `cluster` or `tiles`), `square` (the tiles that grow the max square) and `nearest` (five closest unvisited tiles), each `{x, y, km, direction}`; never inside a zone. |
 | `GET` | `/api/explorer/heatmap?mode=&sport=&since=` | All tracks as `[lon, lat]` lines (`activity_id`, `sport`, `date`, `coords`; re-simplified to 10 m), privacy zones removed. |
 | `GET` | `/api/activities/{id}/track?mode=` | One track as `[lon, lat]` lines with its tile counts; **404** without a track. |
 | `GET` | `/api/explorer/privacy-zones?mode=` | Privacy zones (`zone_id`, `lat`, `lon`, `radius_m`, `label`). |

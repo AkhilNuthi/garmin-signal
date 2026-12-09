@@ -124,3 +124,32 @@ def test_tile_in_zone_uses_the_nearest_point_of_the_tile():
     assert not explorer.tile_in_zone((x, y), [{"lat": mid, "lon": lon, "radius_m": 250}])
     assert explorer.tile_in_zone((x, y), [{"lat": mid, "lon": lon, "radius_m": 350}])
     assert not explorer.tile_in_zone((x, y), [])
+
+
+def test_targets_grow_the_square_and_point_at_the_nearest_new_tiles():
+    block = {(x, y) for x in range(100, 103) for y in range(200, 203)} - {(102, 202)}
+    gap = T.next_square_gap(block, 3)
+    home = explorer._centre((101, 201), z=10)
+    plan = explorer.targets(block, gap, [], home=home, z=10, nearest=3)
+    assert plan["origin"] == "home"
+    assert [(t["x"], t["y"]) for t in plan["square"]] == [(102, 202)]
+    near = [(t["x"], t["y"]) for t in plan["nearest"]]
+    assert near[0] == (102, 202) and len(near) == 3 and not set(near) & block
+    assert plan["nearest"][0]["direction"] == "SE"  # x grows east, y grows south
+    assert plan["nearest"][0]["km"] <= plan["nearest"][-1]["km"]
+    # A privacy zone over home moves the origin off home, and tiles in a zone are never targets.
+    lat, lon = explorer._centre((102, 202), z=10)
+    zones = [{"lat": home[0], "lon": home[1], "radius_m": 100}, {"lat": lat, "lon": lon, "radius_m": 100}]
+    hidden = explorer.targets(block, gap, zones, home=home, z=10, nearest=3)
+    assert hidden["origin"] == "cluster" and hidden["square"] == []
+    assert (102, 202) not in {(t["x"], t["y"]) for t in hidden["nearest"]}
+    assert explorer.targets(set(), None, []) is None
+
+
+def test_demo_tiles_carry_targets(client):
+    tiles = client.get("/api/explorer/tiles").json()
+    plan = tiles["targets"]
+    visited = {(t["x"], t["y"]) for t in tiles["tiles"]}
+    assert plan["origin"] == "cluster" and len(plan["nearest"]) == explorer.NEAREST_TARGETS
+    assert [[t["x"], t["y"]] for t in plan["square"]] == tiles["gap"]["missing"]
+    assert not {(t["x"], t["y"]) for t in plan["nearest"]} & visited

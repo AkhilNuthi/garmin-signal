@@ -33,6 +33,15 @@ export function gapGeoJSON(gap, z) {
   return collection(gap.missing.map(([x, y]) => feature({ type: 'Polygon', coordinates: [blockRing(x, y, z)] })))
 }
 
+/** Next-square tiles (`kind: 'square'`) and the nearest new tiles (`kind: 'near'`) as tile polygons. */
+export function targetsGeoJSON(targets, z) {
+  if (!targets) return collection([])
+  const seen = new Set()
+  return collection([...targets.square.map(t => ({ ...t, kind: 'square' })), ...targets.nearest.map(t => ({ ...t, kind: 'near' }))]
+    .filter(t => !seen.has(`${t.x},${t.y}`) && seen.add(`${t.x},${t.y}`))
+    .map(t => feature({ type: 'Polygon', coordinates: [blockRing(t.x, t.y, z)] }, { kind: t.kind })))
+}
+
 /** Heatmap or track lines ([lon, lat] arrays) as one MultiLineString feature per entry. */
 export function linesGeoJSON(lines) {
   return collection(lines.filter(l => l.coords?.length >= 2)

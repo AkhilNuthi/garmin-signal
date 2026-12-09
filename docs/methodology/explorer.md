@@ -26,6 +26,13 @@
 
 These are geometric definitions used by the community "explorer tiles" game, computed exactly; the ETA is the only estimate.
 
+## Targets
+
+- **Square targets:** the missing tiles of the next-square window above: visiting all of them grows the max square to N+1. Other windows may need as many; ties go north-west.
+- **Nearest new tiles:** the five unvisited tiles whose centres are closest to an origin, found ring by ring outwards (up to 50 tiles away). The origin is your home city's centre, unless a privacy zone covers it; then it is the middle of your cluster (or of all tiles when there is no cluster), so the list never points back at a hidden place.
+- **Distances** are straight lines (haversine) from the origin to tile centres, rounded to 0.1 km, with an 8-point compass direction. Real routes are longer.
+- Tiles touching a privacy zone are never targets.
+
 ## Unlock replay
 
 The map can replay itself: a scrubber runs from the first tile's first-visit date to the newest, and on each day shows only tiles first visited by then (those from the last 14 days glow) and the routes recorded by then. The running count adds tiles hidden by privacy zones by their first-visit date alone, so it ends at the true total. The square drawn during a replay is recomputed in the browser from the tiles shown, so with privacy zones it can be smaller than the real max square. Play takes about ten seconds whatever the span; with *prefers-reduced-motion* it moves in a dozen steps instead and nothing pulses.

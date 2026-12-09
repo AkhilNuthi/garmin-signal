@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorState, Skeleton } from '../../components/ui/index.jsx'
-import { blockRing, boundsOf, collection, gapGeoJSON, linesGeoJSON, squareGeoJSON, tileCorners, tilesGeoJSON, zonesGeoJSON } from './explorerMath.js'
+import {
+  blockRing, boundsOf, collection, gapGeoJSON, linesGeoJSON, squareGeoJSON, targetsGeoJSON, tileBounds, tileCorners, tilesGeoJSON, zonesGeoJSON,
+} from './explorerMath.js'
 import styles from './explorer.module.css'
 import { usePrefersReducedMotion } from './useReplay.js'
 
@@ -10,11 +12,12 @@ const C = { bg: '#11150f', lime: '#d4fa45', orange: '#eb6834', ink: '#f3f4ef', z
 const OFFLINE_STYLE = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': C.bg } }] }
 export const STREETS_STYLE = 'https://tiles.openfreemap.org/styles/dark'
 
-const SOURCES = ['home', 'tiles', 'square', 'gap', 'heat', 'track', 'zones', 'draft']
+const SOURCES = ['home', 'tiles', 'square', 'gap', 'targets', 'heat', 'track', 'zones', 'draft']
 const GROUPS = {
   tiles: ['tiles-fill', 'tiles-fresh', 'tiles-edge'],
   square: ['square-line', 'gap-line'],
   heat: ['heat-glow', 'heat-core'],
+  targets: ['targets-fill', 'targets-line'],
 }
 
 function webglAvailable() {
@@ -35,6 +38,9 @@ function addOverlays(map) {
     { id: 'tiles-edge', type: 'line', source: 'tiles', paint: { 'line-color': C.lime, 'line-width': 0.5, 'line-opacity': 0.25 } },
     { id: 'gap-line', type: 'line', source: 'gap', paint: { 'line-color': C.ink, 'line-width': 1, 'line-dasharray': [2, 2], 'line-opacity': 0.6 } },
     { id: 'square-line', type: 'line', source: 'square', paint: { 'line-color': C.ink, 'line-width': 2 } },
+    { id: 'targets-fill', type: 'fill', source: 'targets',
+      paint: { 'fill-color': C.orange, 'fill-opacity': ['case', ['==', ['get', 'kind'], 'square'], 0.32, 0.16] } },
+    { id: 'targets-line', type: 'line', source: 'targets', paint: { 'line-color': C.orange, 'line-width': 1.5, 'line-opacity': 0.9 } },
     { id: 'heat-glow', type: 'line', source: 'heat', layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': C.orange, 'line-width': 6, 'line-blur': 4, 'line-opacity': 0.14 } },
     { id: 'heat-core', type: 'line', source: 'heat', layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -52,7 +58,7 @@ function addOverlays(map) {
  * MapLibre map of visited tiles, the route heatmap, one highlighted track and privacy zones.
  * MapLibre itself is downloaded only when this component mounts.
  */
-export default function ExplorerMap({ tiles, lines = [], track, zones = [], draftZone, homeOutline, layers, streets, placing, onPick, height = 460 }) {
+export default function ExplorerMap({ tiles, lines = [], track, zones = [], draftZone, homeOutline, layers, streets, placing, onPick, flyTo, height = 460 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const libRef = useRef(null)
@@ -109,6 +115,7 @@ export default function ExplorerMap({ tiles, lines = [], track, zones = [], draf
   const tileData = useMemo(() => tilesGeoJSON(tiles?.tiles ?? [], z), [tiles?.tiles, z])
   const squareData = useMemo(() => squareGeoJSON(tiles?.max_square, z), [tiles?.max_square, z])
   const gapData = useMemo(() => gapGeoJSON(tiles?.gap, z), [tiles?.gap, z])
+  const targetData = useMemo(() => targetsGeoJSON(tiles?.targets, z), [tiles?.targets, z])
   const heatData = useMemo(() => linesGeoJSON(lines), [lines])
   const trackData = useMemo(() => linesGeoJSON((track?.lines ?? []).map(coords => ({ coords }))), [track])
   const zoneData = useMemo(() => zonesGeoJSON(zones), [zones])
@@ -119,7 +126,9 @@ export default function ExplorerMap({ tiles, lines = [], track, zones = [], draf
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleVersion) return
-    const data = { home: homeData, tiles: tileData, square: squareData, gap: gapData, heat: heatData, track: trackData, zones: zoneData, draft: draftData }
+    const data = {
+      home: homeData, tiles: tileData, square: squareData, gap: gapData, targets: targetData, heat: heatData, track: trackData, zones: zoneData, draft: draftData,
+    }
     if (pushed.current.style !== styleVersion) pushed.current = { style: styleVersion }
     for (const [id, value] of Object.entries(data)) {
       if (pushed.current[id] !== value) map.getSource(id)?.setData(value)
@@ -140,12 +149,21 @@ export default function ExplorerMap({ tiles, lines = [], track, zones = [], draf
     // Fit once to everything, then to each newly opened track (not on every replay frame).
     const focus = track?.lines?.length && fitted.current !== track ? track.lines.flat() : null
     if (fitted.current && !focus) return
-    const bounds = boundsOf(focus ?? (tiles?.tiles?.length ? tileCorners(tiles.tiles, z) : lines.flatMap(l => l.coords)))
+    const targets = tiles?.targets ? [...tiles.targets.square, ...tiles.targets.nearest] : []
+    const bounds = boundsOf(focus ?? (tiles?.tiles?.length ? tileCorners([...tiles.tiles, ...targets], z) : lines.flatMap(l => l.coords)))
     if (bounds) {
       map.fitBounds(bounds, { padding: 40, duration: fitted.current && !reduced ? 600 : 0, maxZoom: 15 })
       fitted.current = focus ? track : true
     }
-  }, [styleVersion, homeData, tileData, squareData, gapData, heatData, trackData, zoneData, draftData, tiles, lines, track, z, layers.square, reduced])
+  }, [styleVersion, homeData, tileData, squareData, gapData, targetData, heatData, trackData, zoneData, draftData, tiles, lines, track, z, layers.square, reduced])
+
+  // Zoom to a tile picked from the targets list.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !styleVersion || !flyTo) return
+    const [w, s, e, n] = tileBounds(flyTo.x, flyTo.y, tiles?.zoom ?? 14)
+    map.fitBounds([[w, s], [e, n]], { padding: 120, duration: reduced ? 0 : 800, maxZoom: 13 })
+  }, [flyTo, styleVersion, tiles?.zoom, reduced])
 
   // Layer toggles.
   useEffect(() => {
