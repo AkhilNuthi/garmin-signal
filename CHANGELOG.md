@@ -4,6 +4,10 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+Ask Signal becomes conversational and production-ready (injection defence, feedback, health panel, eval gate, a measured model benchmark), and the Explorer gets replay, targets, records and a period filter.
+
 ### Added
 
 - **Prompt versioning:** every Ask answer, `ask_timings.jsonl` line and eval run records `prompt_version` (a short hash of the system prompt and tool schemas) and the model, so results can be traced to the exact prompt.
