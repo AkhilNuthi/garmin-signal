@@ -12,6 +12,7 @@ import requests
 
 from ..agent.tools import Tool
 from .base import ProviderUnavailable, ToolCall, ToolResult, Turn
+from .untrusted import fence
 
 TIMEOUT_S = 180
 # Room for the ~5k-token tools prompt plus a few rounds of results. Smaller means less GPU memory, so an 8B model
@@ -79,7 +80,7 @@ class OllamaSession:
 
     def send_tool_results(self, results: list[ToolResult]) -> Turn:
         for r in results:
-            self.messages.append({"role": "tool", "tool_name": r.call.name, "content": json.dumps(r.content)})
+            self.messages.append({"role": "tool", "tool_name": r.call.name, "content": fence(r.call.name, r.content)})
         return self._chat()
 
 

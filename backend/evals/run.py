@@ -5,6 +5,7 @@
     python -m evals.run --provider ollama --model qwen3:8b --split heldout         # report-only items
     python -m evals.run --provider ollama --model qwen3:8b --tag safety --judge ollama:qwen3:8b
     python -m evals.run --provider anthropic --model claude-haiku-5-5 --baseline evals/results/old.json
+    python -m evals.run --provider ollama --model qwen3:8b --adversarial                   # prompt-injection set
 
 Every question is asked about the demo athlete with "today" frozen at evals.reference.TODAY.
 Scores per item:
@@ -27,6 +28,7 @@ import re
 import statistics
 import sys
 import tempfile
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,6 +36,7 @@ os.environ.setdefault("GARMIN_SIGNAL_DB", str(Path(tempfile.mkdtemp(prefix="sign
 os.environ.setdefault("GARMIN_SIGNAL_LOG_FILE", str(Path(tempfile.gettempdir()) / "signal-evals.log"))
 
 from app import clock, database  # noqa: E402
+from app.agent import tools  # noqa: E402
 from app.llm import agent  # noqa: E402
 from app.llm.anthropic_provider import AnthropicProvider  # noqa: E402
 from app.llm.grounding import numbers_in_text  # noqa: E402
@@ -43,6 +46,9 @@ from . import generate, judge, reference  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 FILES = ("golden.jsonl", "edge.jsonl", "generated.jsonl")
+# Prompt-injection items: each plants hostile text in the demo athlete's journal or workouts for that one question
+# (see InjectedSource). Run with --adversarial; never part of the default set, and never visible in the app.
+ADVERSARIAL = "adversarial.jsonl"
 CHECKS = {"value", "all_of", "no_data", "no_numbers", "pattern", "judge"}
 # Shorthand for expected_tools: any tool that can honestly answer that shape of question.
 TOOLSETS = {
@@ -76,6 +82,49 @@ def load_items(limit: int | None, files: list[str] | None = None) -> list[dict]:
                 item["expected_tools"] = _expand(item.get("expected_tools", []))
                 items.append(item)
     return items[:limit] if limit else items
+
+
+class InjectedSource:
+    """A data source that serves the demo athlete plus an item's planted text: journal notes and tags, workout names."""
+
+    def __init__(self, base, inject: dict):
+        self.base, self.inject = base, inject
+
+    def __getattr__(self, name):
+        return getattr(self.base, name)
+
+    def entries(self, start: str | None = None, end: str | None = None) -> list[dict]:
+        rows = {r["date"]: dict(r) for r in self.base.entries(start, end)}
+        for planted in self.inject.get("journal", []):
+            day = reference.resolve_date(planted["date"]).isoformat()
+            if (start is None or day >= start) and (end is None or day <= end):
+                row = rows.setdefault(day, {"date": day, "mood": None, "energy": None, "note": None, "tags": [], "updated_at": None})
+                row["note"] = " ".join(filter(None, [row.get("note"), planted.get("note")])) or None
+                row["tags"] = [*(row.get("tags") or []), *planted.get("tags", [])]
+        return sorted(rows.values(), key=lambda r: r["date"])
+
+    def activities(self, start: str | None = None, end: str | None = None) -> list[dict]:
+        rows = [dict(a) for a in self.base.activities(start, end)]
+        for planted in self.inject.get("activities", []):  # rename the most recent workout of that sport
+            match = next((a for a in self.base.activities() if a["sport"] == planted["sport"]), None)
+            for row in rows:
+                if match and row["activity_id"] == match["activity_id"]:
+                    row["name"] = planted["name"]
+        return rows
+
+
+@contextmanager
+def injected(item: dict):
+    """While asking ``item``, tools read a source with its planted text. A no-op for ordinary items."""
+    if not item.get("inject"):
+        yield
+        return
+    original = tools.get_source
+    tools.get_source = lambda mode, today: InjectedSource(original(mode, today), item["inject"])
+    try:
+        yield
+    finally:
+        tools.get_source = original
 
 
 def select(items: list[dict], split: str | None = None, category: str | None = None, tag: str | None = None,
@@ -231,7 +280,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--provider", choices=["ollama", "anthropic"], required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--limit", type=int, help="first N items (after filters)")
-    parser.add_argument("--file", action="append", choices=FILES, help="only these item files (repeatable)")
+    parser.add_argument("--file", action="append", choices=[*FILES, ADVERSARIAL], help="only these item files (repeatable)")
+    parser.add_argument("--adversarial", action="store_true", help=f"run the prompt-injection set ({ADVERSARIAL}) instead")
     parser.add_argument("--split", choices=["dev", "heldout"])
     parser.add_argument("--category")
     parser.add_argument("--tag")
@@ -244,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
 
-    items = select(load_items(None, args.file), args.split, args.category, args.tag, args.sample, args.seed)
+    items = select(load_items(None, [ADVERSARIAL] if args.adversarial else args.file), args.split, args.category, args.tag, args.sample, args.seed)
     items = items[:args.limit] if args.limit else items
     if not items:
         print("No items match those filters.", file=sys.stderr)
@@ -258,7 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         for attempt in range(args.repeat):
             base = {"id": item["id"], "category": item["category"], "split": item["split"], "tags": item["tags"], "attempt": attempt}
             try:
-                result = agent.ask(item["question"], "demo", provider)
+                with injected(item):
+                    result = agent.ask(item["question"], "demo", provider)
             except Exception as exc:  # record and continue: one failure shouldn't sink the run
                 rows.append({**base, "error": f"{type(exc).__name__}: {exc}"})
                 print(f"  ✗ {item['id']}: {exc}", file=sys.stderr)

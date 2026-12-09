@@ -7,6 +7,11 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 ### Added
 
 - **Prompt versioning:** every Ask answer, `ask_timings.jsonl` line and eval run records `prompt_version` (a short hash of the system prompt and tool schemas) and the model, so results can be traced to the exact prompt.
+- **Adversarial evals:** `evals/adversarial.jsonl` plants prompt injections in journal notes, tags and a workout name for one question at a time (`python -m evals.run --adversarial`).
+
+### Security
+
+- **Prompt-injection defence for Ask Signal:** tool results are fenced as data (`<tool_data>`), the system prompt says text inside is never an instruction, and instruction-like sentences in notes, tags and names are removed before the model or the grounding check sees them.
 
 ## [0.8.0] - 2026-11-29
 
