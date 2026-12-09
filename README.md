@@ -68,6 +68,14 @@ Signal's AI runs on **your computer by default**, using [Ollama](https://ollama.
 
 **Setting up the local model:** install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:8b` once (about 5 GB). Signal finds it automatically. Prefer Claude? Choose it in Settings → AI assistants and paste an API key; your questions and the numbers that answer them are then sent to Anthropic.
 
+**Make the local model faster** (optional, recommended on a GPU): set two environment variables for Ollama itself, then restart Ollama. Flash attention and an 8-bit context cache roughly halve the memory the conversation needs, so more of the model fits on the graphics card. The bundled Docker Ollama (`--profile local-ai`) already has them.
+
+- Windows (PowerShell): `setx OLLAMA_FLASH_ATTENTION 1` and `setx OLLAMA_KV_CACHE_TYPE q8_0`, then quit Ollama from the tray and start it again.
+- macOS: `launchctl setenv OLLAMA_FLASH_ATTENTION 1` and `launchctl setenv OLLAMA_KV_CACHE_TYPE q8_0`, then restart the Ollama app.
+- Linux (systemd): `sudo systemctl edit ollama`, add `Environment="OLLAMA_FLASH_ATTENTION=1"` and `Environment="OLLAMA_KV_CACHE_TYPE=q8_0"` under `[Service]`, then `sudo systemctl restart ollama`.
+
+Settings → AI assistants shows how much of the model is on the GPU (for example "100% GPU"). Signal picks a context size and answer length for the model's size (`qwen3:4b`, `8b`, `14b`, …); `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and `OLLAMA_TIMEOUT_S` in `.env` override them.
+
 How it works, and how the models are evaluated: [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md) · [backend/evals](backend/evals/README.md).
 
 ## Updating

@@ -4,6 +4,16 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- **GPU share of the local model** in Settings → AI assistants ("100% GPU"), from Ollama's `/api/ps`, with a hint when part of it runs on the CPU.
+- **Model profiles:** context size, answer cap and timeout follow the model's size, so `qwen3:4b` and `qwen3:14b` work out of the box. `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and the new `OLLAMA_TIMEOUT_S` still override them.
+
+### Changed
+
+- Clearer setup messages when Ollama isn't running or the model isn't downloaded, with the exact command to run.
+- The bundled `ollama` Compose service runs with flash attention and a q8_0 KV cache. The README explains how to set both on your own Ollama.
+
 ## [0.8.0] - 2026-11-29
 
 AI features that stay on your computer by default, plus weather context.
