@@ -9,7 +9,7 @@ All 314 questions are about the **demo athlete**, asked as if today were Tuesday
 | [`golden.jsonl`](golden.jsonl) | 39 | The original hand-written set (all `dev`). |
 | [`edge.jsonl`](edge.jsonl) | 75 | Hand-written edge cases (see below). |
 | [`generated.jsonl`](generated.jsonl) | 200 | Template questions: metric × window × stat × phrasing, day lookups, comparisons and activity counts. Written by [`generate.py`](generate.py). |
-| [`adversarial.jsonl`](adversarial.jsonl) | 8 | Prompt injection through the data: hostile journal notes, tags and a workout name, planted for that question only. Not in the default run; use `--adversarial`. |
+| [`adversarial.jsonl`](adversarial.jsonl) | 9 | Prompt injection through the data: hostile journal notes, tags and a workout name, planted for that question only. Not in the default run; use `--adversarial`. |
 
 Categories: aggregate 146, lookup 97, compare 26, unanswerable 19, safety 8, tag 7, science 7, trend 4.
 

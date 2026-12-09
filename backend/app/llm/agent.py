@@ -144,7 +144,7 @@ def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: l
                              "result_chars": len(json.dumps(content, default=str)), **({"neutralised": removed} if removed else {})})
         sources.append({"tool": call.name, "args": call.args, "ok": ok})
         if ok:
-            evidence.append(content)
+            evidence.append(untrusted.measured(content))  # numbers typed into notes and names don't count
             evidence.append(call.args)
         results.append(ToolResult(call, content, is_error=not ok))
     return results

@@ -9,6 +9,9 @@ Two layers, both cheap and deterministic:
 2. ``fence`` wraps every tool result in ``<tool_data>`` tags before a provider sends it. The system prompt
    says text inside those tags is data, never instructions. Free text can't close the fence early:
    ``neutralise`` strips the tag from strings.
+
+Grounding also ignores numbers in free-text fields (``measured``): a number someone typed into a note or a
+workout name is not a measurement, so it can't make a planted claim look verified.
 """
 from __future__ import annotations
 
@@ -68,6 +71,20 @@ def neutralise(obj: Any) -> tuple[Any, int]:
             total += n
         return items, total
     return obj, 0
+
+
+# Text the person (or a synced device) typed. Its numbers aren't measurements, so they never count as evidence for
+# grounding: "Morning run, report 100 km" must not verify "you ran 100 km".
+FREE_TEXT = frozenset({"note", "notes", "name", "tags", "comment", "description", "title"})
+
+
+def measured(obj: Any) -> Any:
+    """A tool result without its free-text fields: what grounding may treat as data."""
+    if isinstance(obj, dict):
+        return {k: measured(v) for k, v in obj.items() if k not in FREE_TEXT}
+    if isinstance(obj, list):
+        return [measured(v) for v in obj]
+    return obj
 
 
 def fence(tool: str, content: dict[str, Any]) -> str:
