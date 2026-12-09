@@ -149,7 +149,8 @@ export default function ExplorerMap({ tiles, lines = [], track, zones = [], draf
     // Fit once to everything, then to each newly opened track (not on every replay frame).
     const focus = track?.lines?.length && fitted.current !== track ? track.lines.flat() : null
     if (fitted.current && !focus) return
-    const bounds = boundsOf(focus ?? (tiles?.tiles?.length ? tileCorners(tiles.tiles, z) : lines.flatMap(l => l.coords)))
+    const targets = tiles?.targets ? [...tiles.targets.square, ...tiles.targets.nearest] : []
+    const bounds = boundsOf(focus ?? (tiles?.tiles?.length ? tileCorners([...tiles.tiles, ...targets], z) : lines.flatMap(l => l.coords)))
     if (bounds) {
       map.fitBounds(bounds, { padding: 40, duration: fitted.current && !reduced ? 600 : 0, maxZoom: 15 })
       fitted.current = focus ? track : true
