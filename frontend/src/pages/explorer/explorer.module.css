@@ -60,6 +60,35 @@
   font-size: 13px;
 }
 
+.replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 4px 0 8px;
+  font-size: 13px;
+}
+
+.scrubber {
+  flex: 1 1 160px;
+  min-width: 120px;
+  accent-color: var(--accent-strong);
+}
+
+.replayDate {
+  min-width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+
+.replayCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.replayCount b {
+  font: 800 18px/1 var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
 .groundLink {
   display: flex;
   align-items: center;

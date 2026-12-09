@@ -1,6 +1,6 @@
 import { Suspense, lazy, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Compass, Map as MapIcon, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Compass, Map as MapIcon, Pause, Play, ShieldCheck, Trash2, X } from 'lucide-react'
 import {
   useAddPrivacyZone, useDeletePrivacyZone, useExplorer, useExplorerTiles, useHome, usePrivacyZones, useRouteHeatmap, useTrack,
 } from '../../api/hooks.js'
@@ -11,7 +11,9 @@ import { sportMeta } from '../../components/sport/sportMeta.js'
 import { Button, Card, CardHeader, EmptyState, ErrorState, MethodChip, Pill, Segmented, Skeleton } from '../../components/ui/index.jsx'
 import { formatDate, formatNumber, formatRelativeDay } from '../../lib/format.js'
 import { readPref, writePref } from '../../lib/storage.js'
-import { etaLabel } from './explorerMath.js'
+import { addDays } from '../../lib/dates.js'
+import { etaLabel, replayAt, replaySpan } from './explorerMath.js'
+import { useReplay } from './useReplay.js'
 import page from '../page.module.css'
 import styles from './explorer.module.css'
 
@@ -133,6 +135,12 @@ function MapCard({ zoneState }) {
   const track = useTrack(activity)
   const home = useHome()
   const sports = useMemo(() => [...new Set((allHeat.data?.lines ?? []).map(l => l.sport))].sort(), [allHeat.data])
+  const span = useMemo(() => tiles.data && replaySpan(tiles.data.tiles, tiles.data.hidden_dates), [tiles.data])
+  const replay = useReplay(span?.days ?? 0)
+  const cutoff = replay.active && span ? addDays(span.start, replay.day) : null
+  const frame = useMemo(() => cutoff && replayAt(tiles.data.tiles, tiles.data.hidden_dates ?? [], heat.data?.lines ?? [], cutoff),
+    [cutoff, tiles.data, heat.data])
+  const mapTiles = frame ? { ...tiles.data, tiles: frame.tiles, max_square: frame.square, gap: null } : tiles.data
 
   const toggleStreets = () => {
     const next = !streets
@@ -161,18 +169,39 @@ function MapCard({ zoneState }) {
       </div>
       {tiles.isError ? <ErrorState error={tiles.error} onRetry={tiles.refetch} /> : (
         <Suspense fallback={<Skeleton height={460} />}>
-          <ExplorerMap tiles={tiles.data} lines={heat.data?.lines ?? []} track={track.data} zones={zoneState.zones}
+          <ExplorerMap tiles={mapTiles} lines={frame?.lines ?? heat.data?.lines ?? []} track={track.data} zones={zoneState.zones}
             draftZone={zoneState.draft} homeOutline={home.data?.home?.levels?.city?.outline} layers={layers} streets={streets}
             placing={zoneState.placing} onPick={zoneState.pick} />
         </Suspense>
       )}
       {zoneState.placing && <ZoneDraftBar state={zoneState} />}
+      {span && span.days > 0 && <ReplayBar replay={replay} span={span} date={cutoff ?? span.end} count={frame?.count ?? tiles.data.tiles.length + (tiles.data.hidden ?? 0)} />}
       <p className={page.small}>
         <MapIcon size={12} aria-hidden="true" /> Routes and tiles stay on this computer.
         {tiles.data?.hidden > 0 && ` ${formatNumber(tiles.data.hidden)} tile${tiles.data.hidden === 1 ? ' is' : 's are'} hidden by privacy zones.`}
         {streets ? ' Street map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.' : ' Turn on Streets for a street map (loaded from OpenFreeMap).'}
       </p>
     </Card>
+  )
+}
+
+/** Play/pause and a date scrubber that redraw the map as it stood on each day, tile by tile. */
+function ReplayBar({ replay, span, date, count }) {
+  const label = formatDate(date, { day: 'numeric', month: 'short', year: 'numeric' })
+  return (
+    <div className={styles.replay} role="group" aria-label="Unlock replay">
+      <Button size="small" variant={replay.playing ? undefined : 'primary'} icon={replay.playing ? Pause : Play}
+        onClick={replay.playing ? replay.pause : replay.play}>
+        {replay.playing ? 'Pause' : 'Replay unlocks'}
+      </Button>
+      <input type="range" className={styles.scrubber} min={0} max={span.days} step={1} value={replay.day ?? span.days}
+        onChange={e => replay.seek(Number(e.target.value))} aria-label="Replay date" aria-valuetext={label} />
+      <span className={styles.replayDate}>{label}</span>
+      <span className={styles.replayCount}><b>{formatNumber(count)}</b> tile{count === 1 ? '' : 's'}</span>
+      {replay.active && !replay.playing && (
+        <Button size="small" variant="ghost" icon={X} iconOnly aria-label="Exit replay" onClick={replay.reset} />
+      )}
+    </div>
   )
 }
 

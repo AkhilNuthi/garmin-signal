@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ErrorState, Skeleton } from '../../components/ui/index.jsx'
 import { blockRing, boundsOf, collection, gapGeoJSON, linesGeoJSON, squareGeoJSON, tileCorners, tilesGeoJSON, zonesGeoJSON } from './explorerMath.js'
 import styles from './explorer.module.css'
+import { usePrefersReducedMotion } from './useReplay.js'
 
 // The map always uses a dark palette: the glow of overlapping routes reads best on it, in either app theme.
 const C = { bg: '#11150f', lime: '#d4fa45', orange: '#eb6834', ink: '#f3f4ef', zone: '#e87ba4', home: '#9a9f97' }
@@ -45,18 +46,6 @@ function addOverlays(map) {
     { id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': C.zone, 'line-width': 2 } },
   ]
   for (const layer of layers) if (!map.getLayer(layer.id)) map.addLayer(layer)
-}
-
-function usePrefersReducedMotion() {
-  const [reduced, setReduced] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true)
-  useEffect(() => {
-    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
-    if (!media) return undefined
-    const onChange = () => setReduced(media.matches)
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
-  }, [])
-  return reduced
 }
 
 /**
@@ -114,22 +103,28 @@ export default function ExplorerMap({ tiles, lines = [], track, zones = [], draf
     map.setStyle(streets ? STREETS_STYLE : OFFLINE_STYLE)
   }, [streets, status])
 
+  // GeoJSON per source, rebuilt only when its input changes (the unlock replay updates tiles and lines many times a second).
+  const z = tiles?.zoom ?? 14
+  const homeData = useMemo(() => collection(homeOutline ? [{ type: 'Feature', geometry: homeOutline, properties: {} }] : []), [homeOutline])
+  const tileData = useMemo(() => tilesGeoJSON(tiles?.tiles ?? [], z), [tiles?.tiles, z])
+  const squareData = useMemo(() => squareGeoJSON(tiles?.max_square, z), [tiles?.max_square, z])
+  const gapData = useMemo(() => gapGeoJSON(tiles?.gap, z), [tiles?.gap, z])
+  const heatData = useMemo(() => linesGeoJSON(lines), [lines])
+  const trackData = useMemo(() => linesGeoJSON((track?.lines ?? []).map(coords => ({ coords }))), [track])
+  const zoneData = useMemo(() => zonesGeoJSON(zones), [zones])
+  const draftData = useMemo(() => (draftZone ? zonesGeoJSON([draftZone]) : collection([])), [draftZone])
+  const pushed = useRef({})
+
   // Push data into sources whenever it (or the style) changes.
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleVersion) return
-    const z = tiles?.zoom ?? 14
-    const data = {
-      home: homeOutline ? collection([{ type: 'Feature', geometry: homeOutline, properties: {} }]) : collection([]),
-      tiles: tilesGeoJSON(tiles?.tiles ?? [], z),
-      square: squareGeoJSON(tiles?.max_square, z),
-      gap: gapGeoJSON(tiles?.gap, z),
-      heat: linesGeoJSON(lines),
-      track: linesGeoJSON((track?.lines ?? []).map(coords => ({ coords }))),
-      zones: zonesGeoJSON(zones),
-      draft: draftZone ? zonesGeoJSON([draftZone]) : collection([]),
+    const data = { home: homeData, tiles: tileData, square: squareData, gap: gapData, heat: heatData, track: trackData, zones: zoneData, draft: draftData }
+    if (pushed.current.style !== styleVersion) pushed.current = { style: styleVersion }
+    for (const [id, value] of Object.entries(data)) {
+      if (pushed.current[id] !== value) map.getSource(id)?.setData(value)
+      pushed.current[id] = value
     }
-    for (const [id, value] of Object.entries(data)) map.getSource(id)?.setData(value)
 
     labelRef.current?.remove()
     labelRef.current = null
@@ -142,14 +137,15 @@ export default function ExplorerMap({ tiles, lines = [], track, zones = [], draf
       labelRef.current = new libRef.current.Marker({ element: el, anchor: 'bottom-left' }).setLngLat(northWest).addTo(map)
     }
 
-    const focus = track?.lines?.length ? track.lines.flat() : null
-    const all = focus ?? (tiles?.tiles?.length ? tileCorners(tiles.tiles, z) : lines.flatMap(l => l.coords))
-    const bounds = boundsOf(all)
-    if (bounds && (!fitted.current || focus)) {
+    // Fit once to everything, then to each newly opened track (not on every replay frame).
+    const focus = track?.lines?.length && fitted.current !== track ? track.lines.flat() : null
+    if (fitted.current && !focus) return
+    const bounds = boundsOf(focus ?? (tiles?.tiles?.length ? tileCorners(tiles.tiles, z) : lines.flatMap(l => l.coords)))
+    if (bounds) {
       map.fitBounds(bounds, { padding: 40, duration: fitted.current && !reduced ? 600 : 0, maxZoom: 15 })
-      fitted.current = true
+      fitted.current = focus ? track : true
     }
-  }, [styleVersion, tiles, lines, track, zones, draftZone, homeOutline, layers.square, reduced])
+  }, [styleVersion, homeData, tileData, squareData, gapData, heatData, trackData, zoneData, draftData, tiles, lines, track, z, layers.square, reduced])
 
   // Layer toggles.
   useEffect(() => {

@@ -155,6 +155,7 @@ def tiles_view(state: dict[str, Any], *, today: date, zones: list[dict[str, Any]
                    "cluster": (x, y) in blob, "new": t["first_date"] >= fresh}
                   for (x, y), t in sorted(state["tiles"].items()) if (x, y) not in hidden],
         "hidden": len(hidden),
+        "hidden_dates": sorted(state["tiles"][t]["first_date"] for t in hidden),  # dates only, so a replay can count them
         "max_square": square if square["size"] else None,
         "gap": {"size": gap["size"], "x": gap["x"], "y": gap["y"],
                 "missing": [list(t) for t in gap["missing_tiles"] if not tile_in_zone(t, zones or [], z)]} if gap else None,
@@ -197,7 +198,7 @@ def heatmap(tracks: list[dict[str, Any]], zones: list[dict[str, Any]], *, sport:
         if (sport and t["sport"] != sport) or (since and t["start_date"] < since):
             continue
         for coords in geometry(t, zones, HEATMAP_TOLERANCE_M):
-            lines.append({"activity_id": str(t["activity_id"]), "sport": t["sport"], "coords": coords})
+            lines.append({"activity_id": str(t["activity_id"]), "sport": t["sport"], "date": t["start_date"], "coords": coords})
     return {"count": len({line["activity_id"] for line in lines}), "lines": lines}
 
 

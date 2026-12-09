@@ -4,6 +4,10 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- **Unlock replay** on the Explorer map: play or scrub through time and watch tiles unlock by first-visit date, with the date and a running tile count. Steps instead of animating under *prefers-reduced-motion*. Heatmap lines now carry their `date`; `/api/explorer/tiles` adds `hidden_dates`.
+
 ### Fixed
 
 - **Privacy zones now hide tiles too:** Explorer tiles that touch a zone are no longer drawn or returned by `/api/explorer/tiles` (a new `hidden` count says how many). Totals still include them. The Privacy zones card explains what a zone does.

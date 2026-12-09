@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModeProvider } from '../../app/providers/ModeProvider.jsx'
@@ -23,6 +23,8 @@ const SUMMARY = {
   methodology: { id: 'explorer', grade: 'B', grade_label: 'Published method, adapted', summary: 's', refs: ['r'], version: '1.0', doc: 'd' },
 }
 
+const TILES = [{ x: 1, y: 2, first_date: '2026-11-16', visits: 1, cluster: false, new: true }]
+
 function wrap(ui, initial = '/explorer') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -32,9 +34,9 @@ function wrap(ui, initial = '/explorer') {
   )
 }
 
-function stubApi(summary = SUMMARY, zones = []) {
+function stubApi(summary = SUMMARY, zones = [], tiles = TILES) {
   vi.stubGlobal('fetch', vi.fn(async url => {
-    if (url.startsWith('/api/explorer/tiles')) return json({ zoom: 14, tiles: [{ x: 1, y: 2, first_date: '2026-11-16', visits: 1, cluster: false, new: true }], hidden: zones.length ? 2 : 0, max_square: null, gap: null })
+    if (url.startsWith('/api/explorer/tiles')) return json({ zoom: 14, tiles, hidden: zones.length ? 2 : 0, hidden_dates: zones.length ? ['2026-11-01', '2026-11-01'] : [], max_square: null, gap: null })
     if (url.startsWith('/api/explorer/heatmap')) return json({ count: 1, lines: [{ activity_id: 'a1', sport: 'Run', coords: [[8.5, 47.4], [8.6, 47.4]] }] })
     if (url.startsWith('/api/explorer/privacy-zones')) return json(zones)
     if (url.startsWith('/api/explorer')) return json(summary)
@@ -65,6 +67,26 @@ describe('ExplorerPage', () => {
     expect(await screen.findByText(/2 tiles are hidden by privacy zones/)).toBeTruthy()
     expect(screen.getByText(/tiles it touches are hidden \(they still count\)/)).toBeTruthy()
     expect(screen.getByText('Home · 500 m')).toBeTruthy()
+  })
+
+  it('replays tiles unlocking by first-visit date', async () => {
+    stubApi(SUMMARY, [], [
+      { x: 1, y: 2, first_date: '2026-10-01', visits: 3, cluster: false, new: false },
+      { x: 2, y: 2, first_date: '2026-10-01', visits: 1, cluster: false, new: false },
+      { x: 3, y: 2, first_date: '2026-11-16', visits: 1, cluster: false, new: true },
+    ])
+    wrap(<ExplorerPage />)
+    const scrubber = await screen.findByRole('slider', { name: 'Replay date' })
+    expect(scrubber.getAttribute('aria-valuetext')).toBe('Nov 16, 2026')
+    fireEvent.change(scrubber, { target: { value: '0' } })
+    expect(screen.getByTestId('map').dataset.tiles).toBe('2')
+    expect(screen.getByText('Oct 1, 2026')).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Unlock replay' }).textContent).toMatch(/2 tiles/)
+    fireEvent.click(screen.getByRole('button', { name: 'Replay unlocks' }))
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exit replay' }))
+    expect(screen.getByTestId('map').dataset.tiles).toBe('3')
   })
 
   it('explains an empty explorer', async () => {
