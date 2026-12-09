@@ -116,10 +116,17 @@ function AskConversation() {
   )
 }
 
+/** Which model answers, and how much memory a local one holds; links to Settings → AI assistants to change or free it. */
 function ProviderPill({ status }) {
-  if (status.privacy === null) return <Pill>AI off</Pill>
-  const label = status.privacy === 'local' ? `Local · ${status.model}` : `Claude · ${status.model}`
-  return <Pill tone={status.privacy === 'local' ? 'good' : 'warn'} dot={status.reachable && !status.error ? 'var(--status-good)' : 'var(--status-warning)'}>{label}</Pill>
+  const label = status.privacy === null ? 'Ask is off'
+    : status.privacy === 'local' ? `Local · ${status.model}${status.loaded ? ` · ${(status.size_bytes / 1e9).toFixed(1)} GB loaded` : ''}`
+      : `Claude · ${status.model}`
+  return (
+    <Link to="/settings#assistant" className={styles.pillLink} title="AI assistant settings">
+      {status.privacy === null ? <Pill>{label}</Pill>
+        : <Pill tone={status.privacy === 'local' ? 'good' : 'warn'} dot={status.reachable && !status.error ? 'var(--status-good)' : 'var(--status-warning)'}>{label}</Pill>}
+    </Link>
+  )
 }
 
 function TurnView({ turn, feedback, onFollowUp }) {

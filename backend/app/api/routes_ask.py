@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import config, settings_store
 from ..database import connection
-from ..llm import agent, feedback
+from ..llm import agent, feedback, ollama_provider
 from ..llm.anthropic_provider import verify_key
 from ..llm.base import Provider, ProviderUnavailable
 from ..llm.factory import get_provider
@@ -163,6 +163,16 @@ def status() -> dict[str, Any]:
     if provider is None:
         return {**out, "reachable": False, "error": OFF_DETAIL, "privacy": None}
     return {**out, **provider.status(), "privacy": provider.privacy}
+
+
+@router.post("/llm/unload")
+def unload() -> dict[str, Any]:
+    """Free the local model's GPU memory now; the next question loads it again (a few seconds)."""
+    if settings_store.llm_provider() != "ollama":
+        raise HTTPException(status_code=409, detail="Only a local model can be unloaded.")
+    if not ollama_provider.unload(settings_store.ollama_url(), settings_store.llm_model("ollama")):
+        raise HTTPException(status_code=503, detail=f"Ollama isn't running at {settings_store.ollama_url()}.")
+    return status()
 
 
 @router.put("/llm/anthropic-key")
