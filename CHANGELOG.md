@@ -4,6 +4,12 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- **Eval gate:** `python -m evals.gate` fails when accuracy or grounding falls below a threshold or drops against a baseline (compared on shared items). A scheduled or manual `evals_gate` CI job runs it on a 30-item Claude Haiku sample.
+- **Offline eval test in CI:** a scripted provider answers golden items through the real agent loop, tools and grounding, with no model.
+- Eval results record `provider`, `model` and `prompt_version`.
+
 ## [0.8.0] - 2026-11-29
 
 AI features that stay on your computer by default, plus weather context.
