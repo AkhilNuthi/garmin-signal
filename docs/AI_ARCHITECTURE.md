@@ -70,11 +70,11 @@ Writing the answer is now about 80% of the time, so the next gains are: streamin
 
 **Clear failures.** When Ollama isn't running, the status and Ask's 503 say how to start it (`ollama serve` or the app; in Docker, `--profile local-ai`). When the model isn't pulled, they give the exact `ollama pull <model>` (and the `docker compose exec` form) and list the models that are.
 
-**Model profiles** (`ollama_provider.PROFILES`). The size in the model tag picks the settings; `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and `OLLAMA_TIMEOUT_S` override them:
+**Model profiles** (`ollama_provider.PROFILES`). The size in the model tag picks the settings; `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT`, `OLLAMA_TIMEOUT_S` and `OLLAMA_THINK` override them:
 
 | Profile | Models | `num_ctx` | `num_predict` | Timeout | Why |
 |---|---|---|---|---|---|
-| small (≤ 5B) | qwen3:4b, qwen3:1.7b | 12,288 | 600 | 300 s | Usually on a CPU, where writing is slow: a shorter cap and more time. |
+| small (≤ 5B) | qwen3:4b, qwen3:1.7b | 12,288 | 2000 | 300 s | Thinking **on**: with it off, qwen3:4b reasons as plain text in the answer and never calls a tool (49% → 90% correct on held-out evals). Thinking tokens count towards `num_predict`, hence the larger cap. All other profiles keep thinking off for speed. |
 | medium (≤ 10B) | qwen3:8b, llama3.1:8b, tags without a size | 12,288 | 800 | 180 s | Measured default on an 8 GB GPU. |
 | large (≤ 20B) | qwen3:14b | 12,288 | 1,000 | 240 s | Fits 12–16 GB of VRAM; the context stays at 12k so the KV cache doesn't push it off a 12 GB card. |
 | xl (> 20B) | qwen3:30b, qwen3:32b | 16,384 | 1,000 | 300 s | Assumes a 24 GB GPU. |

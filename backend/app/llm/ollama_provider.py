@@ -36,13 +36,18 @@ class Profile:
     num_ctx: int
     num_predict: int
     timeout_s: int
+    think: bool = False  # Ollama's thinking mode, for models that have it
 
 
 # num_ctx stays at 12k up to 20B: the prompt alone is ~6-9k tokens, and each extra 1k of context costs ~150 MB of fp16 KV cache
 # on an 8B model (~170 MB on 14B), which is what pushes a model off an 8 or 12 GB GPU. Small models are mostly run on a
-# CPU, where writing is slow, so they get a shorter answer cap and a longer timeout. Models over 20B assume a 24 GB GPU.
+# CPU, where writing is slow, so they get a longer timeout. Models over 20B assume a 24 GB GPU.
+# Thinking stays off where it can: hidden reasoning makes an answer several times slower, and the tools do the work. But
+# with it off, qwen3:4b reasons anyway, as plain text in the answer, and never calls a tool (49% correct on held-out evals).
+# With it on, that reasoning goes to Ollama's separate `thinking` field and the tool calls come through. Thinking tokens
+# count towards num_predict, hence the larger cap. OLLAMA_THINK=0/1 overrides.
 PROFILES = (
-    Profile("small", 5, NUM_CTX, 600, 300),      # qwen3:4b and below: CPU-only machines, 16 GB RAM
+    Profile("small", 5, NUM_CTX, 2000, 300, think=True),  # qwen3:4b and below: CPU-only machines, 16 GB RAM
     Profile("medium", 10, NUM_CTX, NUM_PREDICT, TIMEOUT_S),  # qwen3:8b, llama3.1:8b: an 8 GB GPU
     Profile("large", 20, NUM_CTX, 1000, 240),    # qwen3:14b: 12-16 GB of VRAM
     Profile("xl", float("inf"), 16384, 1000, 300),  # qwen3:30b/32b: 24 GB of VRAM
@@ -70,10 +75,12 @@ def _env_int(name: str) -> int | None:
 
 
 def model_options(model: str) -> dict[str, Any]:
-    """The profile for this model, with OLLAMA_NUM_CTX / OLLAMA_NUM_PREDICT / OLLAMA_TIMEOUT_S taking precedence."""
+    """The profile for this model, with OLLAMA_NUM_CTX / OLLAMA_NUM_PREDICT / OLLAMA_TIMEOUT_S / OLLAMA_THINK taking precedence."""
     p = profile_for(model)
+    think = os.getenv("OLLAMA_THINK", "").strip().lower()
     return {"profile": p.name, "num_ctx": _env_int("OLLAMA_NUM_CTX") or p.num_ctx,
-            "num_predict": _env_int("OLLAMA_NUM_PREDICT") or p.num_predict, "timeout_s": _env_int("OLLAMA_TIMEOUT_S") or p.timeout_s}
+            "num_predict": _env_int("OLLAMA_NUM_PREDICT") or p.num_predict, "timeout_s": _env_int("OLLAMA_TIMEOUT_S") or p.timeout_s,
+            "think": think in ("1", "true", "yes", "on") if think else p.think}
 
 
 def _tool_spec(tool: Tool) -> dict[str, Any]:
@@ -159,7 +166,7 @@ class OllamaProvider:
         body: dict[str, Any] = {"model": self.model, "stream": False, "keep_alive": KEEP_ALIVE,
                                 "options": {"temperature": temperature, "num_ctx": self.options["num_ctx"]}}
         if "thinking" in self.capabilities():
-            body["think"] = False  # long hidden reasoning makes a local model several times slower; the tools do the work
+            body["think"] = self.options["think"]  # see PROFILES
         return body
 
     def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:

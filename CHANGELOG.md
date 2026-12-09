@@ -41,6 +41,7 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ### Fixed
 
+- **qwen3:4b answers questions again:** with thinking off it wrote its reasoning into the answer and never called a tool (49% correct on held-out evals). Small models now run with Ollama's thinking mode on (`OLLAMA_THINK` overrides): 90% correct, at ~27 s per answer.
 - **Ratings survive a restart:** an answer that is no longer in memory is found in `ask_timings.jsonl` (which now logs each answer's lookups, kind and memory hits), instead of "too old to rate".
 - **Turning Ask off frees the GPU:** switching Settings → AI assistants to Off or Claude, or choosing another local model, unloads the previous model from Ollama right away instead of holding ~6 GB of VRAM until `keep_alive` expires. Warm-up and weekly reports load nothing while Ask is off.
 - **Privacy zones now hide tiles too:** Explorer tiles that touch a zone are no longer drawn or returned by `/api/explorer/tiles` (a new `hidden` count says how many). Totals still include them. The Privacy zones card explains what a zone does.
