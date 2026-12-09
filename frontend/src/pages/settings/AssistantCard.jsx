@@ -40,7 +40,8 @@ function ModelSection({ settings }) {
 
   const s = status.data
   const pill = !s ? null : s.privacy === null ? <Pill>Off</Pill>
-    : s.reachable && !s.error ? <Pill tone="good" dot="var(--status-good)">Ready · {s.model}</Pill>
+    : s.reachable && !s.error ? <Pill tone="good" dot="var(--status-good)" title={s.loaded ? `${s.gpu_percent}% of the model is in GPU memory` : undefined}>
+      Ready · {s.model}{s.loaded ? ` · ${s.gpu_percent}% GPU` : ''}</Pill>
       : <Pill dot="var(--status-warning)">Needs setup</Pill>
 
   return (
@@ -59,6 +60,7 @@ function ModelSection({ settings }) {
       )}
       {provider === 'anthropic' && <ClaudeSection settings={settings} />}
       {s?.error && provider !== 'off' && <p className={`${page.small} ${styles.error}`}>{s.error}</p>}
+      {provider === 'ollama' && s?.gpu_hint && <p className={page.note}>{s.gpu_hint}</p>}
     </div>
   )
 }
