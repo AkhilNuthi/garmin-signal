@@ -11,7 +11,7 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ### Security
 
-- **Prompt-injection defence for Ask Signal:** tool results are fenced as data (`<tool_data>`), the system prompt says text inside is never an instruction, and instruction-like sentences in notes, tags and names are removed before the model or the grounding check sees them.
+- **Prompt-injection defence for Ask Signal:** tool results are fenced as data (`<tool_data>`), the system prompt says text inside is never an instruction, notes, tags and names containing instruction-like text are removed, and numbers typed into them never count as evidence, before the model or the grounding check sees them.
 
 ## [0.8.0] - 2026-11-29
 
