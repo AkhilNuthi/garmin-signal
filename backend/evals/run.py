@@ -165,14 +165,14 @@ def _breakdown(rows: list[dict], keys) -> dict[str, dict]:
     return out
 
 
-def summarize(rows: list[dict], provider: str, model: str) -> dict:
+def summarize(rows: list[dict], provider: str, model: str, prompt_version: str | None = None) -> dict:
     ok = [r for r in rows if "error" not in r]
     first = [r for r in ok if r.get("attempt", 0) == 0]
     scored = [r for r in ok if r["scores"]["correct"] is not None]
     passed = sum(r["scores"]["correct"] for r in scored)
     costs = [r["cost_usd"] for r in ok if r.get("cost_usd") is not None]
     summary = {
-        "provider": provider, "model": model, "n": len({r["id"] for r in rows}), "runs": len(rows), "errors": len(rows) - len(ok),
+        "provider": provider, "model": model, "prompt_version": prompt_version, "n": len({r["id"] for r in rows}), "runs": len(rows), "errors": len(rows) - len(ok),
         "judge_skipped": len({r["id"] for r in ok if r["scores"]["correct"] is None}),
         "tool_selection_pct": _pct(ok, "tool_selection") or 0.0, "correct_pct": _pct(ok, "correct") or 0.0,
         "correct_ci95": wilson(passed, len(scored)), "grounded_pct": _pct(ok, "grounded") or 0.0, "judge_pass_pct": _pct(ok, "judge"),
@@ -208,6 +208,8 @@ def markdown(summary: dict) -> str:
         lines.append(f"Judge pass: {summary['judge_pass_pct']}%")
     if summary.get("judge_skipped"):
         lines.append(f"Judge items skipped (no --judge): {summary['judge_skipped']}")
+    if summary.get("prompt_version"):
+        lines.append(f"Prompt version: {summary['prompt_version']}")
     if "pass_all_k_pct" in summary:
         lines.append(f"pass@1 {summary['pass_at_1_pct']}% · right every time {summary['pass_all_k_pct']}%")
     return "\n".join(lines)
@@ -270,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
             mark = {True: "✓", False: "✗", None: "·"}[scores["correct"]]
             print(f"  {mark} {item['id']}" + (f" #{attempt + 1}" if args.repeat > 1 else ""), file=sys.stderr)
 
-    summary = summarize(rows, args.provider, args.model)
+    summary = summarize(rows, args.provider, args.model, agent.prompt_version())
     stamp = datetime.now(UTC).strftime("%Y%m%d")
     out = args.out or HERE / "results" / f"{args.provider}-{args.model.replace(':', '_').replace('/', '_')}-{stamp}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

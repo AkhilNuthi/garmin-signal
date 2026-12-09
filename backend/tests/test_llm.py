@@ -337,6 +337,17 @@ def test_ask_records_where_the_time_went(frozen_today, tmp_path, monkeypatch):
     assert t["total_ms"] >= t["model_ms"] + t["tool_ms"]
     entry = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
     assert entry["question"] == "How did I sleep?" and [s["step"] for s in entry["timeline"]] == ["route", "model", "tool", "model", "grounding"]
+    assert entry["prompt_version"] == result["prompt_version"] == agent.prompt_version() and entry["model"] == "fake-1"
+
+
+def test_prompt_version_tracks_the_prompt_and_tool_schemas(monkeypatch):
+    version = agent.prompt_version()
+    assert len(version) == 12 and version == agent.prompt_version()
+    assert agent.prompt_version("A different system prompt.") != version
+    from app.agent import tools
+
+    monkeypatch.setitem(tools.TOOLS, "extra", tools.TOOLS["get_today"])
+    assert agent.prompt_version() != version
 
 
 def _events(response):

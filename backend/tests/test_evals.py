@@ -155,8 +155,8 @@ def _row(id_, correct, attempt=0):
 def test_summary_ci_repeats_and_baseline_diff():
     lo, hi = wilson(9, 10)
     assert lo < 90 < hi and wilson(0, 0) == (0.0, 0.0)
-    summary = summarize([_row("a", True), _row("a", False, 1), _row("b", True), _row("b", True, 1), _row("c", None)], "p", "m")
-    assert summary["n"] == 3 and summary["judge_skipped"] == 1
+    summary = summarize([_row("a", True), _row("a", False, 1), _row("b", True), _row("b", True, 1), _row("c", None)], "p", "m", "abc123")
+    assert summary["n"] == 3 and summary["prompt_version"] == "abc123" and summary["judge_skipped"] == 1
     assert summary["pass_at_1_pct"] == 100.0 and summary["pass_all_k_pct"] == 50.0
     diff = compare_to({"items": [_row("a", True), _row("b", False)]}, [_row("a", False), _row("b", True)])
     assert "1 regressed, 1 improved" in diff and "regressed: a" in diff

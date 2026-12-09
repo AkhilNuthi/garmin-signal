@@ -6,11 +6,13 @@ chance to correct or remove it, and the result says whether the final answer is 
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,20 @@ REPAIR_ROUNDS = 2
 MAX_RESULT_CHARS = 8000
 REFUSED = "I can't help with that one. Try asking about your sleep, recovery, training or journal."
 GAVE_UP = "I couldn't finish working that out. Try a narrower question, for example one metric over one week."
+
+
+def prompt_version(system: str | None = None) -> str:
+    """A short hash of the system prompt and every tool's schema: changes whenever what the model is told changes.
+
+    Logged with every answer, feedback entry and eval run, so a score can be tied to the exact prompt behind it."""
+    return _prompt_version(system or prompt("ask_system.md"), tuple(TOOLS))
+
+
+@lru_cache(maxsize=8)
+def _prompt_version(system: str, tool_names: tuple[str, ...]) -> str:
+    tools = [{"name": t.name, "description": t.description, "schema": t.input_schema()} for t in (TOOLS[n] for n in tool_names)]
+    blob = json.dumps({"system": system, "tools": tools}, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
 
 
 def calendar(today: date) -> str:
@@ -164,7 +180,9 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
                      "ms": round((time.perf_counter() - started) * 1000, 2)})
     if plan.kind == "small_talk":
         return _small_talk(question, mode, provider, plan.reply or "", timeline, started, on_event)
-    session = _Timed(provider.start(prompt("ask_system.md"), [TOOLS[name] for name in plan.tools]), timeline, on_event)
+    system = prompt("ask_system.md")
+    version = prompt_version(system)
+    session = _Timed(provider.start(system, [TOOLS[name] for name in plan.tools]), timeline, on_event)
     sources: list[dict[str, Any]] = []
     evidence: list[Any] = [question]
     usage: dict[str, int] = {}
@@ -203,7 +221,7 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
     elapsed_ms = (time.perf_counter() - started) * 1000
     latency_ms = round(elapsed_ms)
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))
-    log_timing({"provider": provider.name, "model": provider.model, "mode": mode, "question": question, "rounds": rounds,
+    log_timing({"provider": provider.name, "model": provider.model, "prompt_version": version, "mode": mode, "question": question, "rounds": rounds,
                 "route": {"topics": plan.topics, "tools": len(plan.tools), "narrowed": plan.narrowed},
                 "verified": check.get("verified"), "repaired": check.get("repaired", False), "latency_ms": latency_ms,
                 "summary": timings, "timeline": timeline})
@@ -213,6 +231,7 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
         "grounding": check,
         "provider": provider.name,
         "model": provider.model,
+        "prompt_version": version,
         "privacy": provider.privacy,
         "rounds": rounds,
         "usage": usage,
@@ -229,10 +248,12 @@ def _small_talk(question: str, mode: str, provider: Provider, reply: str, timeli
         on_event({"type": "text", "delta": reply})
     elapsed_ms = (time.perf_counter() - started) * 1000
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))
-    log_timing({"provider": provider.name, "model": provider.model, "mode": mode, "question": question, "rounds": 0, "route": "small_talk",
+    version = prompt_version()
+    log_timing({"provider": provider.name, "model": provider.model, "prompt_version": version, "mode": mode, "question": question,
+                "rounds": 0, "route": "small_talk",
                 "verified": True, "repaired": False, "latency_ms": round(elapsed_ms), "summary": timings, "timeline": timeline})
     return {"answer": reply, "sources": [], "grounding": {"checked": 0, "unsupported": [], "verified": True},
-            "provider": provider.name, "model": provider.model, "privacy": provider.privacy, "rounds": 0, "usage": {},
+            "provider": provider.name, "model": provider.model, "prompt_version": version, "privacy": provider.privacy, "rounds": 0, "usage": {},
             "latency_ms": round(elapsed_ms), "timings": timings, "route": "small_talk"}
 
 

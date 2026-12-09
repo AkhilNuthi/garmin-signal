@@ -4,6 +4,10 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- **Prompt versioning:** every Ask answer, `ask_timings.jsonl` line and eval run records `prompt_version` (a short hash of the system prompt and tool schemas) and the model, so results can be traced to the exact prompt.
+
 ## [0.8.0] - 2026-11-29
 
 AI features that stay on your computer by default, plus weather context.
