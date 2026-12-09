@@ -57,6 +57,15 @@ python -m evals.generate            # rebuild generated.jsonl after editing temp
 
 Each run writes `results/<provider>-<model>-<date>.json` (per-item answers, tools, scores, judge verdicts and tokens) and prints a summary. The Correct score comes with a 95% confidence interval (Wilson), so a 2-point change on 25 sampled items isn't mistaken for progress.
 
+### Comparing models
+
+[`benchmark.py`](benchmark.py) runs the same items on several Ollama models, one after another, and adds speed and fit to the scores: p50/p95 latency after a warm-up, writing tokens/s, the share of the model in GPU memory (Ollama's `/api/ps`), VRAM (`nvidia-smi`) and the model's size. It writes `results/benchmark-<date>.json` and `.md`. See [docs/HARDWARE.md](../../docs/HARDWARE.md).
+
+```sh
+python -m evals.benchmark --models qwen3:4b,qwen3:8b,qwen3:14b --split dev --sample 60 --seed 1
+python -m evals.benchmark --models qwen3:8b --limit 3    # smoke test
+```
+
 ## Scores
 
 Each item's `check` decides what "correct" means:
