@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from .. import config, repository, scheduler, settings_store
 from ..database import connection
 from ..garmin import GarminApiError, GarminClient
+from ..llm import ollama_provider
 from ..migrations import schema_version
 from ..observability import logger, recent_logs
 from .schemas import ConnectRequest, PreferencesPatch, SettingsResponse
@@ -55,14 +56,21 @@ def settings() -> dict[str, Any]:
         }
 
 
+def _local_model() -> str | None:
+    return settings_store.llm_model("ollama") if settings_store.llm_provider() == "ollama" else None
+
+
 @router.put("/preferences", response_model=SettingsResponse)
 def save_preferences(payload: PreferencesPatch) -> dict[str, Any]:
+    before = _local_model()
     with connection() as db:
         for key in payload.model_fields_set:
             value = getattr(payload, key)
             repository.set_preference(db, key, value.isoformat() if hasattr(value, "isoformat") else value)
     if payload.model_fields_set & {"sync_daily_at", "timezone"}:
         scheduler.reschedule()
+    if before and before != _local_model():  # switched off, to Claude, or to another model: free the old one's GPU memory
+        ollama_provider.unload(settings_store.ollama_url(), before)
     return settings()
 
 

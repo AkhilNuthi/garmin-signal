@@ -10,6 +10,7 @@ from app.llm import agent, grounding
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.base import ToolCall, Turn
 from app.llm.ollama_provider import OllamaProvider
+from app.llm.ollama_provider import unload as real_unload  # conftest stubs the module attribute
 
 COMPARE = {"metric": "sleep_score", "a_start": "2026-11-03", "a_end": "2026-11-09", "b_start": "2026-11-10", "b_end": "2026-11-16"}
 
@@ -505,3 +506,52 @@ def test_status_reports_how_much_of_the_model_is_on_the_gpu(monkeypatch):
     assert out["gpu_percent"] == 100 and "gpu_hint" not in out
     monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=tags, ps=[]))
     assert OllamaProvider("qwen3:8b", "http://ollama").status()["loaded"] is False
+
+
+def test_unload_asks_ollama_to_drop_the_model_and_never_raises(monkeypatch):
+    import requests
+
+    sent = {}
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post",
+                        lambda url, json, timeout: sent.update(url=url, body=json) or SimpleNamespace(status_code=200))
+    assert real_unload("http://127.0.0.1:11434/", "qwen3:8b") is True
+    assert sent == {"url": "http://127.0.0.1:11434/api/generate", "body": {"model": "qwen3:8b", "keep_alive": 0}}
+
+    def down(*args, **kwargs):
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", down)
+    assert real_unload("http://127.0.0.1:11434", "qwen3:8b") is False
+
+
+def test_switching_off_or_changing_model_frees_the_old_model(client, unloads):
+    client.put("/api/preferences", json={"weather_enabled": True})
+    assert unloads == []  # unrelated settings leave the model alone
+    client.put("/api/preferences", json={"ollama_model": "qwen3:14b"})
+    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")]
+    client.put("/api/preferences", json={"llm_provider": "off"})
+    assert unloads[-1] == ("http://127.0.0.1:11434", "qwen3:14b")
+    client.put("/api/preferences", json={"llm_provider": "ollama"})
+    assert len(unloads) == 2  # switching on loads nothing until the first question
+
+
+def test_free_memory_now_endpoint(client, unloads, monkeypatch):
+    monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": True, "error": None, "loaded": False})
+    data = client.post("/api/llm/unload").json()
+    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")] and data["loaded"] is False
+    monkeypatch.setattr("app.llm.ollama_provider.unload", lambda url, model: False)
+    assert client.post("/api/llm/unload").status_code == 503
+    client.put("/api/preferences", json={"llm_provider": "off"})
+    assert client.post("/api/llm/unload").status_code == 409
+
+
+def test_off_never_loads_a_model_for_warm_up_or_weekly_reports(monkeypatch, frozen_today):
+    from datetime import date
+
+    from app.llm import warmup
+    from app.services import weekly
+
+    monkeypatch.setenv("LLM_PROVIDER", "off")
+    monkeypatch.setattr(OllamaProvider, "post", lambda *a, **k: pytest.fail("the model was called"))
+    warmup.warm_up()
+    assert weekly.generate(date(2026, 11, 9))["generator"] == "template"

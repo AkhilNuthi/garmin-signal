@@ -33,6 +33,16 @@ def isolated_db(monkeypatch, tmp_path):
     yield tmp_path / "test.sqlite3"
 
 
+@pytest.fixture(autouse=True)
+def unloads(monkeypatch):
+    """Never tell the real Ollama to drop a model (switching provider in a test would); record the calls instead."""
+    from app.llm import ollama_provider
+
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(ollama_provider, "unload", lambda url, model: calls.append((url, model)) or True)
+    return calls
+
+
 @pytest.fixture
 def frozen_today(monkeypatch):
     monkeypatch.setattr(clock, "today", lambda: FROZEN_TODAY)

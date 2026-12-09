@@ -21,7 +21,9 @@ TIMEOUT_S = 180
 NUM_CTX = 12288
 # Ask answers are at most ~200 words; this stops a runaway answer (e.g. a data dump) after ~30 s instead of minutes.
 NUM_PREDICT = 800
-KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m")  # stay loaded between questions (Ollama's default is 5 minutes)
+# Stay loaded between questions (Ollama's default is 5 minutes). Longer keeps answers quick but holds ~6 GB of GPU memory
+# for qwen3:8b while idle; after 10 idle minutes the next question first reloads the model (a few seconds).
+KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "10m")
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
 _SIZE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)b(?![a-z])", re.IGNORECASE)  # "qwen3:14b", "llama3.1:8b-instruct-q4_K_M"
 
@@ -196,6 +198,10 @@ class OllamaProvider:
         body["options"] = {**body["options"], "num_predict": 1}
         return ollama_timing(self.post("/api/chat", body))
 
+    def unload(self) -> bool:
+        """Free the model's memory now (``keep_alive: 0``). Best-effort: False when Ollama couldn't be told, never raises."""
+        return unload(self.url, self.model)
+
     def start(self, system: str, tools: list[Tool]) -> OllamaSession:
         return OllamaSession(self, system, tools)
 
@@ -208,7 +214,8 @@ class OllamaProvider:
 
     def status(self) -> dict[str, Any]:
         """Whether Ask can use this model, with the exact command to fix it if not, and how much of it is on the GPU."""
-        settings = {"num_ctx": self.options["num_ctx"], "num_predict": self.options["num_predict"], "profile": self.options["profile"]}
+        settings = {"num_ctx": self.options["num_ctx"], "num_predict": self.options["num_predict"], "profile": self.options["profile"],
+                    "keep_alive": KEEP_ALIVE}
         try:
             response = requests.get(f"{self.url}/api/tags", timeout=3)
             response.raise_for_status()
@@ -253,3 +260,12 @@ class OllamaProvider:
             out["gpu_hint"] = (f"{100 - percent}% of {self.model} runs on the CPU, which slows answers down. Set OLLAMA_FLASH_ATTENTION=1 and "
                                "OLLAMA_KV_CACHE_TYPE=q8_0 where Ollama runs and restart it, lower OLLAMA_NUM_CTX, or choose a smaller model.")
         return out
+
+
+def unload(url: str, model: str) -> bool:
+    """Ask Ollama at ``url`` to drop ``model`` from memory. The next request loads it again."""
+    try:
+        response = requests.post(f"{url.rstrip('/')}/api/generate", json={"model": model, "keep_alive": 0}, timeout=15)
+    except requests.RequestException:
+        return False
+    return response.status_code < 400
