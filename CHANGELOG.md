@@ -4,6 +4,11 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Fixed
+
+- **Follow-up suggestions no longer repeat a question already asked**, in this turn or earlier in the conversation, even when worded slightly differently ("…in the last 90 days?" after "…in the last 90 days, and how fast was it?").
+- **Distance and duration summaries no longer read as per-workout figures:** `summarize_metric` for `run_km`, `distance_km`, `active_minutes` and `training_load` now says its mean/min/max are per calendar day (rest days count as 0) and adds `per_workout` mean/min/max, so Ask stops reporting "your shortest run was 0.0 km".
+
 ## [0.9.0] - 2026-12-10
 
 Ask Signal becomes conversational and production-ready (injection defence, feedback, health panel, eval gate, a measured model benchmark), and the Explorer gets replay, targets, records and a period filter.

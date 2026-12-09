@@ -288,7 +288,8 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, An
     kind = answer_kind(sources)
     if kind == "general":
         check["general"] = True  # numbers here are general knowledge, reported as such rather than stripped
-    suggestions = followups.suggest(question, plan.topics, sources, kind)
+    earlier = [h["text"] for h in history or [] if h.get("role") == "user"]
+    suggestions = followups.suggest(question, plan.topics, sources, kind, earlier)
     elapsed_ms = (time.perf_counter() - started) * 1000
     latency_ms = round(elapsed_ms)
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))

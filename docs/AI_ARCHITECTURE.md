@@ -141,7 +141,7 @@ Paraphrased injections that slip past the patterns are left to the fence and the
 
 ## Evals
 
-[`backend/evals`](../backend/evals/README.md) holds 39 questions about the demo athlete with "today" frozen. They span lookups, aggregates, comparisons, trends, journal tags and five questions the data can't answer. Reference answers are **computed** from the demo data, not hard-coded. Each run scores correctness, tool choice, grounding, latency and cost per question, so models and prompt changes can be compared on the same footing.
+[`backend/evals`](../backend/evals/README.md) holds 314 questions about the demo athlete with "today" frozen (39 golden, 75 edge cases, 200 generated from templates), plus 9 adversarial prompt-injection items. They span lookups, aggregates, comparisons, trends, journal tags, units and questions the data can't answer. About 30% of the edge and generated items are a **held-out** split that prompts are never tuned on, and an LLM judge grades the open-ended items. Reference answers are **computed** from the demo data, not hard-coded. Each run scores correctness, tool choice, grounding, latency and cost per question, so models and prompt changes can be compared on the same footing.
 
 Two layers run in CI. Every pipeline runs an offline eval test: a scripted provider answers a few golden items through the real agent loop, tools and grounding, so plumbing regressions fail `pytest` without a model. A scheduled or manual `evals_gate` job runs a fixed 30-item sample on Claude Haiku and fails if accuracy or grounding falls below a threshold or drops against a baseline on the same items (`evals/gate.py`). Each results file records provider, model and prompt version.
 

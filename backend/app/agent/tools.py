@@ -55,6 +55,11 @@ _DAILY_HOURS = {"sleep_hours": ("sleep_seconds", 3600), "deep_sleep_hours": ("de
                 "light_sleep_hours": ("light_s", 3600), "awake_hours": ("awake_s", 3600), "sleep_need_hours": ("sleep_need_min", 60)}
 _SUMMED = ("training_load", "active_minutes", "activity_count", "run_km", "distance_km")
 _ACTIVITY_METRICS = (*_SUMMED, "activity_avg_hr", "pace_s_per_km")
+# The per-session value of each summed metric, for per-workout stats next to the per-day ones.
+_PER_WORKOUT = {
+    "run_km": lambda a: (a.get("distance_meters") or 0) / 1000, "distance_km": lambda a: (a.get("distance_meters") or 0) / 1000,
+    "active_minutes": lambda a: (a.get("duration_seconds") or 0) / 60, "training_load": lambda a: a.get("training_load") or 0,
+}
 _ADDITIVE = (*_SUMMED, "steps", "step_km", "intensity_minutes", "calories_burned", "active_calories_burned", "floors",
              *_DAILY_HOURS)  # metrics where a total over days means something
 _CLOCK = {"bedtime": "sleep_start_local", "wake_time": "sleep_end_local"}
@@ -397,6 +402,13 @@ def summarize(source: DataSource, metric: str, start: date, end: date, sport: st
             for key in ("mean", "median", "min", "max"):
                 out[f"{key}_clock"] = _clock(out.pop(key))
             out["sd_minutes"] = out.pop("sd")
+        if metric in _PER_WORKOUT and "workouts" in out:
+            # Summed metrics have a value for every calendar day, rest days as 0, so their min is often 0 and their
+            # mean is per day. Models read those as per-workout figures ("your shortest run was 0 km"); say which is which.
+            per = [v for v in (_PER_WORKOUT[metric](a) for a in sessions) if v]
+            out["stats_are"] = "per calendar day, days without a workout count as 0"
+            if per:
+                out["per_workout"] = {"mean": _r(statistics.fmean(per)), "min": _r(min(per)), "max": _r(max(per))}
     return out
 
 

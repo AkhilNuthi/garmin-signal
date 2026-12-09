@@ -98,6 +98,15 @@ def test_workout_summaries_count_sessions_not_days(frozen_today, args, sport):
     assert out["workouts"] == len(acts) and out["days"] == 30 and "n" not in out
 
 
+def test_distance_summaries_give_per_workout_stats_next_to_per_day_ones(frozen_today):
+    runs = [a["distance_meters"] / 1000 for a in demo.dataset(frozen_today).activities
+            if "2026-09-01" <= a["start_date"] <= "2026-09-30" and a["sport"] == "Run" and a.get("distance_meters")]
+    out = run_tool("summarize_metric", {"metric": "run_km", "window": "2026-09"}, "demo")
+    assert out["min"] == 0 and "per calendar day" in out["stats_are"]  # rest days count as 0 in the per-day stats
+    assert out["per_workout"] == {"mean": round(statistics.fmean(runs), 1), "min": round(min(runs), 1), "max": round(max(runs), 1)}
+    assert "per_workout" not in run_tool("summarize_metric", {"metric": "activity_count", "window": "2026-09"}, "demo")
+
+
 def test_metric_by_period_weeks_add_up_to_the_total(frozen_today):
     rng = {"start": "2026-10-05", "end": "2026-11-15", "metric": "distance_km"}
     weeks = run_tool("metric_by_period", {**rng, "period": "week"}, "demo")["periods"]

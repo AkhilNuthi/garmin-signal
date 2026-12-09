@@ -41,6 +41,8 @@ Keep the trailing slash in the URL (`/mcp/`). Use **Rotate** in Settings if the 
 
 ## Tools
 
+The same 24 read-only tools that power Ask Signal. None of them returns GPS coordinates.
+
 | Tool | What it returns |
 |---|---|
 | `get_today` | Readiness and its parts, last night's sleep, Body Battery, steps, intensity minutes, streaks, latest activity |
@@ -50,7 +52,7 @@ Keep the trailing slash in the URL (`/mcp/`). Use **Rotate** in Settings if the 
 | `get_day` | Everything about one day |
 | `get_journal_entries` | Mood, energy, tags and notes between two dates |
 | `get_daily_series` | One value per day for a metric |
-| `summarize_metric` | n, mean, median, min, max, sd of a metric over a window |
+| `summarize_metric` | n, mean, median, min, max, sd of a metric over a window; for workout distance, time and load also per-workout mean, min and max |
 | `metric_by_period` | A metric totalled and averaged per week or month |
 | `top_days` | Best or worst N days for a metric |
 | `top_activities` | Longest, fastest, hardest N workouts |
@@ -65,6 +67,8 @@ Keep the trailing slash in the URL (`/mcp/`). Use **Rotate** in Settings if the 
 | `get_heat_sensitivity` | Your personal heat effect, with a 95% interval |
 | `get_weekly_report` | A Monday-to-Sunday report: facts plus the written summary |
 | `get_forecasts` | Signal ML forecasts, when switched on |
+| `lookup_science` | Entries from Signal's vetted research library, with citation and evidence strength |
+| `convert` | Unit conversion (km/mi, pace per km/mile, minutes/hours, kg/lb), so a model never converts by itself |
 
 Metrics for the series tools (`get_daily_series`, `summarize_metric`, `compare_periods`, `metric_by_period`, `top_days`, `correlate`, `tag_effect`):
 

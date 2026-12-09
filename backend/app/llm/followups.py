@@ -6,9 +6,14 @@ to look at the person's own numbers. Deterministic, so the same answer always of
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 MAX = 3
+# Words that don't change what a question asks. Time words ("this", "last", "month") are kept: they do.
+_FILLER = frozenset({"what", "was", "were", "is", "are", "my", "i", "did", "do", "does", "how", "the", "a", "an", "in", "on",
+                     "of", "to", "it", "and", "me", "with", "for", "over", "has", "have", "been", "at", "about", "tell",
+                     "show", "give", "please"})
 LABELS = {
     "hrv_ms": "HRV", "resting_hr": "resting heart rate", "sleep_score": "sleep score", "sleep_hours": "sleep",
     "deep_sleep_hours": "deep sleep", "rem_sleep_hours": "REM sleep", "body_battery": "Body Battery", "stress": "stress",
@@ -62,8 +67,20 @@ def _from_lookups(sources: list[dict[str, Any]]) -> list[str]:
     return out
 
 
-def suggest(question: str, topics: list[str], sources: list[dict[str, Any]], kind: str) -> list[str]:
-    """Up to MAX follow-up questions, never repeating the question itself."""
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _FILLER}
+
+
+def _already_asked(text: str, asked: list[set[str]]) -> bool:
+    """True when every meaningful word of ``text`` is in a question already asked: "What was my longest run in the last
+    90 days?" repeats "What was my longest run in the last 90 days, and how fast was it?"."""
+    words = _words(text)
+    return any(words <= a for a in asked)
+
+
+def suggest(question: str, topics: list[str], sources: list[dict[str, Any]], kind: str,
+            earlier: list[str] | None = None) -> list[str]:
+    """Up to MAX follow-up questions, never repeating this question or an ``earlier`` one in the conversation."""
     data_topics = [t for t in topics if t != "research"]
     candidates: list[str] = []
     if kind == "general":
@@ -73,9 +90,9 @@ def suggest(question: str, topics: list[str], sources: list[dict[str, Any]], kin
     for topic in data_topics + (["research"] if "research" in topics else []):
         candidates += BY_TOPIC.get(topic, ())
     candidates += STARTERS
-    asked = question.strip().lower().rstrip("?")
+    asked = [_words(q) for q in [question, *(earlier or [])]]
     out: list[str] = []
     for text in candidates:
-        if text not in out and text.lower().rstrip("?") != asked:
+        if text not in out and not _already_asked(text, asked):
             out.append(text)
     return out[:MAX]
