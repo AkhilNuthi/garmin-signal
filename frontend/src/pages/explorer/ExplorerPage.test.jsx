@@ -9,7 +9,9 @@ import { writePref } from '../../lib/storage.js'
 import { useNewGroundToast } from '../today/useNewGroundToast.js'
 import ExplorerPage from './ExplorerPage.jsx'
 
-vi.mock('./ExplorerMap.jsx', () => ({ default: props => <div data-testid="map" data-tiles={props.tiles?.tiles?.length ?? 0} /> }))
+vi.mock('./ExplorerMap.jsx', () => ({
+  default: props => <div data-testid="map" data-tiles={props.tiles?.tiles?.length ?? 0} data-fly={props.flyTo ? `${props.flyTo.x},${props.flyTo.y}` : ''} />,
+}))
 
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 
@@ -23,6 +25,7 @@ const SUMMARY = {
   methodology: { id: 'explorer', grade: 'B', grade_label: 'Published method, adapted', summary: 's', refs: ['r'], version: '1.0', doc: 'd' },
 }
 
+const TARGETS = { origin: 'cluster', square: [{ x: 9, y: 9, km: 3.2, direction: 'NE' }], nearest: [{ x: 4, y: 2, km: 1.4, direction: 'W' }, { x: 9, y: 9, km: 3.2, direction: 'NE' }] }
 const TILES = [{ x: 1, y: 2, first_date: '2026-11-16', visits: 1, cluster: false, new: true }]
 
 function wrap(ui, initial = '/explorer') {
@@ -36,7 +39,7 @@ function wrap(ui, initial = '/explorer') {
 
 function stubApi(summary = SUMMARY, zones = [], tiles = TILES) {
   vi.stubGlobal('fetch', vi.fn(async url => {
-    if (url.startsWith('/api/explorer/tiles')) return json({ zoom: 14, tiles, hidden: zones.length ? 2 : 0, hidden_dates: zones.length ? ['2026-11-01', '2026-11-01'] : [], max_square: null, gap: null })
+    if (url.startsWith('/api/explorer/tiles')) return json({ zoom: 14, tiles, hidden: zones.length ? 2 : 0, hidden_dates: zones.length ? ['2026-11-01', '2026-11-01'] : [], max_square: null, gap: { size: 7, x: 0, y: 0, missing: [[9, 9]] }, targets: TARGETS })
     if (url.startsWith('/api/explorer/heatmap')) return json({ count: 1, lines: [{ activity_id: 'a1', sport: 'Run', coords: [[8.5, 47.4], [8.6, 47.4]] }] })
     if (url.startsWith('/api/explorer/privacy-zones')) return json(zones)
     if (url.startsWith('/api/explorer')) return json(summary)
@@ -87,6 +90,15 @@ describe('ExplorerPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
     fireEvent.click(screen.getByRole('button', { name: 'Exit replay' }))
     expect(screen.getByTestId('map').dataset.tiles).toBe('3')
+  })
+
+  it('lists next-square and nearest targets and shows one on the map', async () => {
+    stubApi()
+    wrap(<ExplorerPage />)
+    expect(await screen.findByText('1 tile to a 7×7 square')).toBeTruthy()
+    expect(screen.getByText(/from the middle of your cluster/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Show tile 1.4 km W on the map' }))
+    expect((await screen.findByTestId('map')).dataset.fly).toBe('4,2')
   })
 
   it('explains an empty explorer', async () => {

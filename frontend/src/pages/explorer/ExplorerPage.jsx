@@ -1,6 +1,6 @@
 import { Suspense, lazy, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Compass, Map as MapIcon, Pause, Play, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Compass, Crosshair, Map as MapIcon, Pause, Play, ShieldCheck, Trash2, X } from 'lucide-react'
 import {
   useAddPrivacyZone, useDeletePrivacyZone, useExplorer, useExplorerTiles, useHome, usePrivacyZones, useRouteHeatmap, useTrack,
 } from '../../api/hooks.js'
@@ -53,6 +53,7 @@ function NoRoutes() {
 
 function ExplorerBody({ data }) {
   const zoneState = useZoneDraft()
+  const [flyTo, setFlyTo] = useState(null)
   const t = data.totals
   const next = data.next_milestone
   return (
@@ -64,7 +65,8 @@ function ExplorerBody({ data }) {
         <Kpi label="Cluster" value={formatNumber(t.cluster)} hint="tiles boxed in on all four sides" />
         <Kpi label="New this week" value={`+${t.new_7d}`} hint={`+${t.new_30d} in 30 days`} />
       </div>
-      <MapCard zoneState={zoneState} />
+      <MapCard zoneState={zoneState} flyTo={flyTo} />
+      <TargetsCard onPick={setFlyTo} />
       <div className={page.wideLeft}>
         <Card>
           <CardHeader kicker="Momentum" title="New tiles per week" actions={<MethodChip method={data.methodology} />} />
@@ -122,12 +124,12 @@ function NewGround({ recent }) {
   )
 }
 
-function MapCard({ zoneState }) {
+function MapCard({ zoneState, flyTo }) {
   const { notify } = useToast()
   const [params, setParams] = useSearchParams()
   const activity = params.get('activity')
   const [sport, setSport] = useState('all')
-  const [layers, setLayers] = useState({ heat: true, tiles: true, square: true })
+  const [layers, setLayers] = useState({ heat: true, tiles: true, square: true, targets: true })
   const [streets, setStreets] = useState(() => readPref(STREETS_KEY) === 'on')
   const tiles = useExplorerTiles()
   const heat = useRouteHeatmap(sport === 'all' ? null : sport)
@@ -140,7 +142,7 @@ function MapCard({ zoneState }) {
   const cutoff = replay.active && span ? addDays(span.start, replay.day) : null
   const frame = useMemo(() => cutoff && replayAt(tiles.data.tiles, tiles.data.hidden_dates ?? [], heat.data?.lines ?? [], cutoff),
     [cutoff, tiles.data, heat.data])
-  const mapTiles = frame ? { ...tiles.data, tiles: frame.tiles, max_square: frame.square, gap: null } : tiles.data
+  const mapTiles = frame ? { ...tiles.data, tiles: frame.tiles, max_square: frame.square, gap: null, targets: null } : tiles.data
 
   const toggleStreets = () => {
     const next = !streets
@@ -151,7 +153,7 @@ function MapCard({ zoneState }) {
   const toggle = key => setLayers(l => ({ ...l, [key]: !l[key] }))
 
   return (
-    <Card>
+    <Card id="explorer-map">
       <CardHeader kicker="The map" title={track.data ? `${track.data.sport} · ${formatDate(track.data.date)}` : 'Your tiles and routes'}
         actions={track.data && (
           <Button size="small" variant="ghost" icon={X} onClick={() => setParams({})}>
@@ -160,7 +162,7 @@ function MapCard({ zoneState }) {
         )} />
       <div className={styles.toolbar}>
         <div className={styles.toggles} role="group" aria-label="Map layers">
-          {[['heat', 'Heatmap'], ['tiles', 'Tiles'], ['square', 'Square']].map(([key, label]) => (
+          {[['heat', 'Heatmap'], ['tiles', 'Tiles'], ['square', 'Square'], ['targets', 'Targets']].map(([key, label]) => (
             <label key={key} className={page.row}><input type="checkbox" checked={layers[key]} onChange={() => toggle(key)} /> {label}</label>
           ))}
           <label className={page.row}><input type="checkbox" checked={streets} onChange={toggleStreets} /> Streets</label>
@@ -171,7 +173,7 @@ function MapCard({ zoneState }) {
         <Suspense fallback={<Skeleton height={460} />}>
           <ExplorerMap tiles={mapTiles} lines={frame?.lines ?? heat.data?.lines ?? []} track={track.data} zones={zoneState.zones}
             draftZone={zoneState.draft} homeOutline={home.data?.home?.levels?.city?.outline} layers={layers} streets={streets}
-            placing={zoneState.placing} onPick={zoneState.pick} />
+            placing={zoneState.placing} onPick={zoneState.pick} flyTo={flyTo} />
         </Suspense>
       )}
       {zoneState.placing && <ZoneDraftBar state={zoneState} />}
@@ -181,6 +183,47 @@ function MapCard({ zoneState }) {
         {tiles.data?.hidden > 0 && ` ${formatNumber(tiles.data.hidden)} tile${tiles.data.hidden === 1 ? ' is' : 's are'} hidden by privacy zones.`}
         {streets ? ' Street map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.' : ' Turn on Streets for a street map (loaded from OpenFreeMap).'}
       </p>
+    </Card>
+  )
+}
+
+const ORIGINS = { home: 'from your home city', cluster: 'from the middle of your cluster', tiles: 'from the middle of your tiles' }
+
+/** Unvisited tiles worth a trip: the cheapest way to grow the max square, and the nearest new tiles. */
+function TargetsCard({ onPick }) {
+  const tiles = useExplorerTiles()
+  const targets = tiles.data?.targets
+  if (!targets) return null
+  const size = tiles.data.gap?.size
+  const pick = t => {
+    onPick({ x: t.x, y: t.y })
+    document.getElementById('explorer-map')?.scrollIntoView?.({ block: 'nearest' })
+  }
+  const list = items => (
+    <ul className={page.list}>
+      {items.map(t => (
+        <li key={`${t.x},${t.y}`}>
+          <button type="button" className={styles.targetButton} onClick={() => pick(t)} aria-label={`Show tile ${t.km} km ${t.direction} on the map`}>
+            <Crosshair size={14} aria-hidden="true" /> <b>{t.km} km</b> <span className={page.muted}>{t.direction}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+  return (
+    <Card>
+      <CardHeader kicker="Targets" title="Where to explore next" />
+      <div className={page.grid2}>
+        <div className={page.stack}>
+          <b>{targets.square.length ? `${targets.square.length} tile${targets.square.length === 1 ? '' : 's'} to a ${size}×${size} square` : 'Square targets hidden'}</b>
+          {targets.square.length ? list(targets.square) : <p className={page.small}>The tiles that would grow your square are inside a privacy zone.</p>}
+        </div>
+        <div className={page.stack}>
+          <b>Nearest new tiles</b>
+          {list(targets.nearest)}
+        </div>
+      </div>
+      <p className={page.small}>Straight-line distance {ORIGINS[targets.origin]} to each tile's centre. Pick one to see it on the map (orange).</p>
     </Card>
   )
 }

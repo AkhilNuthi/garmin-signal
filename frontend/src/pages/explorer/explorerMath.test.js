@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  blockRing, boundsOf, circleRing, etaLabel, gapGeoJSON, linesGeoJSON, maxSquare, replayAt, replaySpan, squareGeoJSON, tileBounds, tilesGeoJSON,
+  blockRing, boundsOf, circleRing, etaLabel, gapGeoJSON, linesGeoJSON, maxSquare, replayAt, replaySpan, squareGeoJSON, targetsGeoJSON, tileBounds, tilesGeoJSON,
 } from './explorerMath.js'
 
 describe('explorerMath', () => {
@@ -26,6 +26,9 @@ describe('explorerMath', () => {
     expect(squareGeoJSON(null, 14).features).toHaveLength(0)
     expect(squareGeoJSON({ size: 2, x: 1, y: 1 }, 14).features).toHaveLength(1)
     expect(gapGeoJSON({ missing: [[1, 1], [2, 1]] }, 14).features).toHaveLength(2)
+    expect(targetsGeoJSON(null, 14).features).toHaveLength(0)
+    expect(targetsGeoJSON({ square: [{ x: 1, y: 1 }], nearest: [{ x: 1, y: 1 }, { x: 2, y: 1 }] }, 14).features.map(f => f.properties.kind))
+      .toEqual(['square', 'near'])
     expect(linesGeoJSON([{ coords: [[0, 0]] }, { coords: [[0, 0], [1, 1]], sport: 'Run' }]).features).toHaveLength(1)
   })
 

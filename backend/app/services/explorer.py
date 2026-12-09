@@ -5,6 +5,7 @@ incremental update would credit a tile's first visit to the wrong activity.
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections import defaultdict
 from datetime import date, timedelta
@@ -23,6 +24,9 @@ MAX_ETA_DAYS = 3650  # beyond ten years the pace says nothing useful
 HEATMAP_TOLERANCE_M = 10.0
 PREVIEW_TOLERANCE_M = 25.0
 PREVIEW_MAX_POINTS = 150
+NEAREST_TARGETS = 5
+COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+MAX_TARGET_RING = 50  # tiles; beyond ~100 km "nearest new tile" stops being a useful suggestion
 
 Point = tuple[float, float]
 
@@ -137,8 +141,49 @@ def tile_in_zone(tile: T.Tile, zones: list[dict[str, Any]], z: int = T.ZOOM) -> 
                <= zone["radius_m"] for zone in zones)
 
 
-def tiles_view(state: dict[str, Any], *, today: date, zones: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Tile geometry for the map: every tile, the cluster, max square and the next-square gap.
+def _centre(tile: T.Tile, z: int = T.ZOOM) -> Point:
+    west, south, east, north = T.tile_bounds(*tile, z)
+    return (south + north) / 2, (west + east) / 2
+
+
+def targets(tiles: set[T.Tile], gap: dict[str, Any] | None, zones: list[dict[str, Any]], *, home: Point | None = None,
+            z: int = T.ZOOM, nearest: int = NEAREST_TARGETS) -> dict[str, Any] | None:
+    """Unvisited tiles worth a trip: the next-square gap, and the ``nearest`` unvisited tiles to an origin.
+
+    The origin is home (a city centre) unless a privacy zone covers it, else the middle of the cluster (or of all
+    tiles). Distances are straight lines from the origin to tile centres. Tiles touching a privacy zone are never targets.
+    """
+    if not tiles:
+        return None
+    if home and not any(haversine_m(*home, zone["lat"], zone["lon"]) <= zone["radius_m"] for zone in zones):
+        origin, kind = home, "home"
+    else:
+        core = T.cluster(tiles) or tiles
+        points = [_centre(t, z) for t in core]
+        origin, kind = (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)), "cluster" if core is not tiles else "tiles"
+
+    def entry(tile: T.Tile) -> dict[str, Any]:
+        lat, lon = _centre(tile, z)
+        heading = math.degrees(math.atan2((lon - origin[1]) * math.cos(math.radians(origin[0])), lat - origin[0])) % 360
+        return {"x": tile[0], "y": tile[1], "km": round(haversine_m(*origin, lat, lon) / 1000, 1),
+                "direction": COMPASS[round(heading / 45) % 8]}
+
+    ox, oy = (int(v) for v in T.to_tile_f(*origin, z))
+    found: list[tuple[float, T.Tile]] = []
+    for r in range(MAX_TARGET_RING + 1):
+        ring = [(ox + dx, oy + dy) for dx in range(-r, r + 1) for dy in range(-r, r + 1) if max(abs(dx), abs(dy)) == r]
+        found += [(haversine_m(*origin, *_centre(t, z)), t) for t in ring if t not in tiles and not tile_in_zone(t, zones, z)]
+        found.sort()
+        # Anything in a later ring is at least (r) tiles away; stop once the shortlist is closer than that.
+        if len(found) >= nearest and found[nearest - 1][0] <= r * T.tile_size_km(origin[0], z) * 1000:
+            break
+    square = [t for t in (gap or {}).get("missing_tiles", []) if not tile_in_zone(t, zones, z)]
+    return {"origin": kind, "square": [entry(t) for t in square], "nearest": [entry(t) for _, t in found[:nearest]]}
+
+
+def tiles_view(state: dict[str, Any], *, today: date, zones: list[dict[str, Any]] | None = None,
+               home: Point | None = None) -> dict[str, Any]:
+    """Tile geometry for the map: every tile, the cluster, max square, the next-square gap and targets.
 
     Tiles overlapping a privacy zone are left out (``hidden`` counts them); totals elsewhere still include them.
     """
@@ -159,6 +204,7 @@ def tiles_view(state: dict[str, Any], *, today: date, zones: list[dict[str, Any]
         "max_square": square if square["size"] else None,
         "gap": {"size": gap["size"], "x": gap["x"], "y": gap["y"],
                 "missing": [list(t) for t in gap["missing_tiles"] if not tile_in_zone(t, zones or [], z)]} if gap else None,
+        "targets": targets(tiles, gap, zones or [], home=home, z=z),
     }
 
 

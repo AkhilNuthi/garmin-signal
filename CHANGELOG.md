@@ -7,6 +7,7 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 ### Added
 
 - **Unlock replay** on the Explorer map: play or scrub through time and watch tiles unlock by first-visit date, with the date and a running tile count. Steps instead of animating under *prefers-reduced-motion*. Heatmap lines now carry their `date`; `/api/explorer/tiles` adds `hidden_dates`.
+- **Explorer targets:** the exact tiles that would grow your max square to N+1 and the five nearest unexplored tiles (from your home city, or the middle of your cluster), with straight-line distance and direction. Shown as an orange map layer and a "Where to explore next" card; picking one zooms the map to it. Never inside a privacy zone.
 
 ### Fixed
 

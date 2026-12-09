@@ -34,7 +34,9 @@ def explorer_summary(source: Source) -> dict[str, Any]:
 
 @router.get("/explorer/tiles")
 def explorer_tiles(source: Source) -> dict[str, Any]:
-    return explorer.tiles_view(source.explorer(), today=clock.today(), zones=source.privacy_zones())
+    home = source.home()
+    return explorer.tiles_view(source.explorer(), today=clock.today(), zones=source.privacy_zones(),
+                               home=(home["lat"], home["lon"]) if home and home.get("lat") is not None else None)
 
 
 @router.get("/explorer/heatmap")
