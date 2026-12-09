@@ -169,6 +169,7 @@ function MapCard({ zoneState }) {
       {zoneState.placing && <ZoneDraftBar state={zoneState} />}
       <p className={page.small}>
         <MapIcon size={12} aria-hidden="true" /> Routes and tiles stay on this computer.
+        {tiles.data?.hidden > 0 && ` ${formatNumber(tiles.data.hidden)} tile${tiles.data.hidden === 1 ? ' is' : 's are'} hidden by privacy zones.`}
         {streets ? ' Street map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.' : ' Turn on Streets for a street map (loaded from OpenFreeMap).'}
       </p>
     </Card>
@@ -197,7 +198,7 @@ function ZoneDraftBar({ state }) {
   const add = useAddPrivacyZone()
   const { notify } = useToast()
   const save = () => add.mutate({ lat: state.draft.lat, lon: state.draft.lon, radius_m: state.draft.radius_m }, {
-    onSuccess: () => { notify('Privacy zone saved. Routes inside it are hidden.'); state.cancel() },
+    onSuccess: () => { notify('Privacy zone saved. Routes and tiles inside it are hidden.'); state.cancel() },
     onError: e => notify(e.message, 'error'),
   })
   return (
@@ -222,11 +223,11 @@ function PrivacyZones({ state }) {
     <Card id="privacy-zones">
       <CardHeader kicker="Privacy" title="Privacy zones" actions={<ShieldCheck size={16} />} />
       <div className={page.stack}>
-        {state.zones.length === 0 ? (
-          <p className={page.small}>
-            Hide the start and end of routes near home or work before you share a screenshot. Zones hide map lines only; tiles still count.
-          </p>
-        ) : (
+        <p className={page.small}>
+          A zone is a circle you place around home or work: route lines inside it are cut from the heatmap, tracks and previews, and the
+          tiles it touches are hidden (they still count), so a shared screenshot doesn't show where you start and finish. AI tools never receive coordinates.
+        </p>
+        {state.zones.length > 0 && (
           <ul className={page.list}>
             {state.zones.map(z => (
               <li key={z.zone_id} className={page.between}>

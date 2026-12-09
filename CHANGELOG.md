@@ -30,6 +30,10 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 - **Prompt-injection defence for Ask Signal:** tool results are fenced as data (`<tool_data>`), the system prompt says text inside is never an instruction, notes, tags and names containing instruction-like text are removed, and numbers typed into them never count as evidence, before the model or the grounding check sees them.
 
+### Fixed
+
+- **Privacy zones now hide tiles too:** Explorer tiles that touch a zone are no longer drawn or returned by `/api/explorer/tiles` (a new `hidden` count says how many). Totals still include them. The Privacy zones card explains what a zone does.
+
 ## [0.8.0] - 2026-11-29
 
 AI features that stay on your computer by default, plus weather context.

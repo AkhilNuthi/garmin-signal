@@ -128,28 +128,43 @@ def _mean_lat(tiles: set[T.Tile]) -> float:
     return (s + n) / 2
 
 
-def tiles_view(state: dict[str, Any], *, today: date) -> dict[str, Any]:
-    """Tile geometry for the map: every tile, the cluster, max square and the next-square gap."""
+def tile_in_zone(tile: T.Tile, zones: list[dict[str, Any]], z: int = T.ZOOM) -> bool:
+    """Whether any privacy zone circle overlaps the tile (nearest point of the tile to the zone centre)."""
+    if not zones:
+        return False
+    west, south, east, north = T.tile_bounds(*tile, z)
+    return any(haversine_m(min(max(zone["lat"], south), north), min(max(zone["lon"], west), east), zone["lat"], zone["lon"])
+               <= zone["radius_m"] for zone in zones)
+
+
+def tiles_view(state: dict[str, Any], *, today: date, zones: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Tile geometry for the map: every tile, the cluster, max square and the next-square gap.
+
+    Tiles overlapping a privacy zone are left out (``hidden`` counts them); totals elsewhere still include them.
+    """
     tiles = set(state["tiles"])
     blob = T.cluster(tiles)
     square = T.max_square(tiles)
     gap = T.next_square_gap(tiles, square["size"] + 1)
     fresh = iso(today - timedelta(days=6))
     z = state.get("zoom", T.ZOOM)
+    hidden = {t for t in tiles if tile_in_zone(t, zones or [], z)}
     return {
         "zoom": z,
         "tiles": [{"x": x, "y": y, "first_date": t["first_date"], "visits": t["visit_count"],
                    "cluster": (x, y) in blob, "new": t["first_date"] >= fresh}
-                  for (x, y), t in sorted(state["tiles"].items())],
+                  for (x, y), t in sorted(state["tiles"].items()) if (x, y) not in hidden],
+        "hidden": len(hidden),
         "max_square": square if square["size"] else None,
-        "gap": {"size": gap["size"], "x": gap["x"], "y": gap["y"], "missing": [list(t) for t in gap["missing_tiles"]]} if gap else None,
+        "gap": {"size": gap["size"], "x": gap["x"], "y": gap["y"],
+                "missing": [list(t) for t in gap["missing_tiles"] if not tile_in_zone(t, zones or [], z)]} if gap else None,
     }
 
 
 # --- geometry ---------------------------------------------------------------------------------
 
 def trim_privacy(segments: list[list[Point]], zones: list[dict[str, Any]]) -> list[list[Point]]:
-    """Drop points inside any privacy zone, splitting lines there. Applied to geometry only, never to tiles."""
+    """Drop points inside any privacy zone, splitting lines there. Applied to geometry only, never to tile counts."""
     if not zones:
         return segments
     out: list[list[Point]] = []

@@ -29,7 +29,8 @@ These are geometric definitions used by the community "explorer tiles" game, com
 ## Privacy
 
 - Tracks, tiles and maps stay in the local database and are shown only in this app.
-- **Privacy zones** hide track points within the zone's radius from every map, route preview and track response. Tile counts still include them. A simplified straight piece whose ends lie outside a zone can still cross it.
+- **Privacy zones** hide track points within the zone's radius from every map, route preview and track response. A simplified straight piece whose ends lie outside a zone can still cross it.
+- **Tiles in a zone:** a tile is hidden when any part of it lies within a zone's radius (distance from the zone centre to the nearest point of the tile). Hidden tiles are left out of the tile map and the next-square gap, and the map says how many are hidden. **Counts stay honest:** tiles, max square, cluster, milestones and per-activity new tiles still include them, and the max-square outline is still drawn. Hiding is geometry-only: an empty tile surrounded by visited ones still shows that something is there, at tile (about 1.5–2.4 km) resolution.
 - The ML export gets per-day counts only (`new_tiles`, `explored_tiles_total`, `max_square`, `gps_activities`), never tile ids or coordinates.
 
 ## Limitations
