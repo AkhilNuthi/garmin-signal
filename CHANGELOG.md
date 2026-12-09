@@ -4,6 +4,12 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-10
+
+### Changed
+
+- **README rewritten** to be quick to read: install one-liners, run-from-source and test commands, screenshots, and a model-per-computer table. MCP, AI architecture and blog docs updated (24 tools, 314 eval items).
+
 ### Fixed
 
 - **Follow-up suggestions no longer repeat a question already asked**, in this turn or earlier in the conversation, even when worded slightly differently ("…in the last 90 days?" after "…in the last 90 days, and how fast was it?").
