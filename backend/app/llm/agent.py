@@ -130,8 +130,10 @@ def clean_hint(hint: str | None) -> str | None:
 
 
 def memory_on(plan: router.Route) -> bool:
-    """Retrieval runs for questions about the person's data, when switched on; never in a public demo."""
-    return plan.about_data and not config.demo_only() and settings_store.ask_memory_enabled()
+    """Retrieval runs for data questions, when switched on; never for general ones ("how many steps is healthy?") or in a
+    public demo. A data topic without "my" ("steps the week before last?") counts: the router's about_data is stricter."""
+    data = plan.about_data or (any(t != "research" for t in plan.topics) and "research" not in plan.topics)
+    return data and not config.demo_only() and settings_store.ask_memory_enabled()
 
 
 class _Timed:

@@ -132,6 +132,7 @@ def test_general_questions_and_demo_only_skip_retrieval(logs, frozen_today, monk
     memory.learn(steps("How many steps did I do last week?"))
     monkeypatch.setenv("ASK_MEMORY", "1")
     assert _ask("How many steps is healthy?")[0]["memory_hits"] == []
+    assert _ask("how many steps did I take the week before last?")[0]["memory_hits"]  # no "my", still about the data
     monkeypatch.setenv("SIGNAL_DEMO_ONLY", "1")
     assert _ask()[0]["memory_hits"] == []
 
