@@ -25,7 +25,19 @@ def test_demo_explorer_is_deterministic_and_complete(client):
     assert len(tiles["tiles"]) == first["totals"]["tiles"] and tiles["max_square"]["size"] == first["totals"]["max_square"]
     heat = client.get("/api/explorer/heatmap", params={"sport": "Run"}).json()
     assert heat["lines"] and {line["sport"] for line in heat["lines"]} == {"Run"}
+    assert all(len(line["date"]) == 10 for line in heat["lines"])  # ISO start date, for the replay
     assert client.get("/api/explorer/privacy-zones").json() == []
+
+
+def test_demo_tiles_replay_in_first_visit_order(client):
+    tiles = client.get("/api/explorer/tiles").json()
+    rows = client.get("/api/explorer").json()
+    firsts = sorted(t["first_date"] for t in tiles["tiles"])
+    assert tiles["hidden"] == 0 and tiles["hidden_dates"] == []
+    # Replaying up to the newest first visit reproduces the total; the earliest date unlocks at least one tile.
+    assert len(firsts) == rows["totals"]["tiles"] and firsts[0] < firsts[-1]
+    heat = client.get("/api/explorer/heatmap").json()["lines"]
+    assert min(line["date"] for line in heat) <= firsts[0]
 
 
 def test_demo_cards_carry_route_previews_and_badges(client):
@@ -74,6 +86,7 @@ def test_privacy_zone_hides_geometry_and_tiles_but_not_counts(client, frozen_tod
     shown = client.get("/api/explorer/tiles", params={"mode": "live"}).json()
     home = tuple(int(v) for v in T.to_tile_f(47.40, 8.50))
     assert shown["hidden"] >= 1 and len(shown["tiles"]) + shown["hidden"] == before
+    assert shown["hidden_dates"] == ["2026-11-10"] * shown["hidden"]
     assert home not in {(t["x"], t["y"]) for t in shown["tiles"]}
     zone_id = created.json()["zone_id"]
     assert client.delete(f"/api/explorer/privacy-zones/{zone_id}").status_code == 204

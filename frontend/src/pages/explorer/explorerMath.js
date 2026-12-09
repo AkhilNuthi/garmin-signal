@@ -1,4 +1,5 @@
 // Pure helpers for the Explorer map: tile geometry and GeoJSON builders (no MapLibre here).
+import { addDays, daysBetween } from '../../lib/dates.js'
 
 /** [west, south, east, north] in degrees for a Web Mercator tile. */
 export function tileBounds(x, y, z) {
@@ -76,4 +77,40 @@ export function etaLabel(days) {
   if (days < 14) return `≈ ${days} day${days === 1 ? '' : 's'}`
   if (days < 120) return `≈ ${Math.round(days / 7)} weeks`
   return `≈ ${Math.round(days / 30)} months`
+}
+
+/** Largest fully visited N×N block of tiles ({x, y} objects): { size, x, y } with x, y the top-left tile. Mirrors tiles.max_square. */
+export function maxSquare(tiles) {
+  const side = new Map()
+  let best = { size: 0, x: 0, y: 0 }
+  for (const { x, y } of [...tiles].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const s = 1 + Math.min(side.get(`${x - 1},${y}`) ?? 0, side.get(`${x},${y - 1}`) ?? 0, side.get(`${x - 1},${y - 1}`) ?? 0)
+    side.set(`${x},${y}`, s)
+    if (s > best.size) best = { size: s, x: x - s + 1, y: y - s + 1 }
+  }
+  return best
+}
+
+/**
+ * The map as it stood at the end of `cutoff` (ISO date): tiles first visited by then, freshly unlocked ones
+ * (the last `glowDays`) flagged `new`, the max square of what is shown, and the honest running count
+ * (including tiles hidden by privacy zones, of which only first-visit dates are known).
+ */
+export function replayAt(tiles, hiddenDates, lines, cutoff, glowDays = 14) {
+  const glowFrom = addDays(cutoff, -glowDays)
+  const shown = tiles.filter(t => t.first_date <= cutoff).map(t => ({ ...t, cluster: false, new: t.first_date > glowFrom }))
+  const square = maxSquare(shown)
+  return {
+    tiles: shown,
+    count: shown.length + hiddenDates.filter(d => d <= cutoff).length,
+    square: square.size ? square : null,
+    lines: lines.filter(l => !l.date || l.date <= cutoff),
+  }
+}
+
+/** First and last first-visit date, and the number of days between them (the scrubber range). */
+export function replaySpan(tiles, hiddenDates = []) {
+  const dates = [...tiles.map(t => t.first_date), ...hiddenDates].sort()
+  if (!dates.length) return null
+  return { start: dates[0], end: dates.at(-1), days: daysBetween(dates[0], dates.at(-1)) }
 }

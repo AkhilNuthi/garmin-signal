@@ -20,6 +20,7 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 - **Model benchmark:** `python -m evals.benchmark --models qwen3:4b,qwen3:8b,...` runs the evals on each local model and reports accuracy, grounding, p50/p95 latency, tokens/s, GPU share and VRAM as JSON and Markdown.
 - **docs/HARDWARE.md:** which local model to run on which computer (CPU only, 8 GB NVIDIA, Apple Silicon, 12–16 GB VRAM, or Claude), with the KV-cache memory arithmetic.
 - **Production readiness checklist** in `docs/AI_ARCHITECTURE.md`: grounding, evals, CI gate, versioning, observability, feedback, guards, privacy, cost and MCP security, each with where it lives in the code.
+- **Unlock replay** on the Explorer map: play or scrub through time and watch tiles unlock by first-visit date, with the date and a running tile count. Steps instead of animating under *prefers-reduced-motion*. Heatmap lines now carry their `date`; `/api/explorer/tiles` adds `hidden_dates`.
 
 ### Changed
 

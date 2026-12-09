@@ -26,6 +26,10 @@
 
 These are geometric definitions used by the community "explorer tiles" game, computed exactly; the ETA is the only estimate.
 
+## Unlock replay
+
+The map can replay itself: a scrubber runs from the first tile's first-visit date to the newest, and on each day shows only tiles first visited by then (those from the last 14 days glow) and the routes recorded by then. The running count adds tiles hidden by privacy zones by their first-visit date alone, so it ends at the true total. The square drawn during a replay is recomputed in the browser from the tiles shown, so with privacy zones it can be smaller than the real max square. Play takes about ten seconds whatever the span; with *prefers-reduced-motion* it moves in a dozen steps instead and nothing pulses.
+
 ## Privacy
 
 - Tracks, tiles and maps stay in the local database and are shown only in this app.
