@@ -179,6 +179,12 @@ export const useAskStream = () => {
   })
 }
 
+/** Thumbs up / down on one answer: `{ answerId, rating: 'up' | 'down', comment? }`. */
+export const useAskFeedback = () => useMutation({
+  mutationFn: ({ answerId, rating, comment }) =>
+    request('/api/ask/feedback', { method: 'POST', body: { answer_id: answerId, rating, ...(comment ? { comment } : {}) } }),
+})
+
 // --- Explorer ----------------------------------------------------------------------------------
 export const useExplorer = () => useModeQuery(mode => keys.explorer(mode, 'summary'), '/api/explorer')
 export const useExplorerTiles = () => useModeQuery(mode => keys.explorer(mode, 'tiles'), '/api/explorer/tiles')

@@ -161,3 +161,32 @@
 }
 
 .markdown a { color: var(--accent-strong); }
+
+.feedback {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.thumb {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.thumb:hover { border-color: var(--accent-strong); }
+.thumb[aria-pressed='true'] { background: var(--surface-sunken); color: var(--ink); border-color: var(--accent-strong); }
+
+.comment {
+  display: flex;
+  gap: 6px;
+}
+
+.comment input { width: min(320px, 60vw); }

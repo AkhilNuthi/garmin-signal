@@ -10,6 +10,7 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 - **Ask Signal is conversational:** general questions ("what is HRV?", "how should I taper for a 10K?") are answered from general knowledge and labelled "General knowledge — not from your data" (`kind: "general"`, decided from the tools used, not by the model). Questions about your own numbers still must use tools: an answer that quotes numbers without looking anything up gets one nudge to fetch the data. Data answers keep strict grounding and the repair turn.
 - **Follow-ups that work:** earlier answers carry the lookups they made, so "and the week before?" repeats the same lookup with new dates. Each answer offers 2–3 suggested follow-up questions as clickable chips (`follow_ups`, chosen without a model call).
 - **Friendlier answers:** concise by default, longer when explaining, with markdown (bold, lists, inline code, links) rendered safely. "Who are you / what can you do" gets an instant overview of what Signal can do.
+- **Answer feedback:** thumbs up / down (with an optional comment) on every Ask answer, saved with its question, answer, model and prompt version to `logs/ask_feedback.jsonl` (`POST /api/ask/feedback`). Every answer and timings line now has an `answer_id`. `scripts/feedback_to_evals.py` turns thumbs-down answers into draft eval items for review.
 - **Adversarial evals:** `evals/adversarial.jsonl` plants prompt injections in journal notes, tags and a workout name for one question at a time (`python -m evals.run --adversarial`).
 
 ### Security
