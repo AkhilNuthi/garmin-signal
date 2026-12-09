@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from .. import clock
 from ..agent.tools import TOOLS, compact, run_tool
 from ..observability import LOG_FILE, logger
-from . import grounding, router, untrusted
+from . import followups, grounding, router, untrusted
 from .base import Provider, ToolResult, Turn, add_usage, prompt
 
 TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_timings.jsonl")))
@@ -34,6 +34,14 @@ REPAIR_ROUNDS = 2
 MAX_RESULT_CHARS = 8000
 REFUSED = "I can't help with that one. Try asking about your sleep, recovery, training or journal."
 GAVE_UP = "I couldn't finish working that out. Try a narrower question, for example one metric over one week."
+# Tools that don't read the person's data: an answer using only these is general knowledge.
+NOT_DATA = frozenset({"lookup_science", "convert"})
+NUDGE = ("This question is about the person's own data, but you answered without looking anything up, and these numbers are "
+         "not from their data: {numbers}. Call the tools now and answer from the results. If the question really doesn't need "
+         "their data, repeat your previous answer unchanged.")
+# Earlier turns sent with a question: enough for follow-ups ("and the week before?") without crowding out the tools.
+HISTORY_ITEMS = 8
+HISTORY_CHARS = 600
 
 
 def prompt_version(system: str | None = None) -> str:
@@ -76,14 +84,34 @@ def calendar(today: date) -> str:
     return "\n".join(lines)
 
 
-def _question_message(question: str, mode: str, today: date, history: list[dict[str, str]]) -> str:
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
+
+
+def _lookups(sources: list[dict[str, Any]]) -> str:
+    """``summarize_metric(metric=run_km, window=last_week)``: what an earlier answer looked up, so a follow-up can reuse it."""
+    calls = []
+    for source in sources[:6]:
+        args = ", ".join(f"{k}={_clip(str(v), 40)}" for k, v in list((source.get("args") or {}).items())[:8])
+        calls.append(f"{source.get('tool', '?')}({args})")
+    return "; ".join(calls)
+
+
+def _question_message(question: str, mode: str, today: date, history: list[dict[str, Any]]) -> str:
     who = "the demo athlete (synthetic data)" if mode == "demo" else "the person's own synced data"
     lines = [f"Today is {today:%A} {today.isoformat()}. The data is {who}.",
              "Date ranges for common phrases (weeks run Monday to Sunday). For tools that take a range, pass the window name "
              "shown in brackets instead of start/end:", calendar(today)]
     if history:
-        lines.append("Earlier in this conversation:")
-        lines += [f"{'Q' if h['role'] == 'user' else 'A'}: {h['text']}" for h in history[-6:]]
+        lines.append("Earlier in this conversation (oldest first). Use it to understand follow-ups such as \"and the week "
+                     "before?\" (same metric and lookup, different dates), but look up every number again:")
+        for h in history[-HISTORY_ITEMS:]:
+            if h["role"] == "user":
+                lines.append(f"Q: {_clip(h['text'], HISTORY_CHARS)}")
+            else:
+                lines.append(f"A: {_clip(h['text'], HISTORY_CHARS)}")
+                if h.get("sources"):
+                    lines.append(f"   (looked up: {_lookups(h['sources'])})")
     lines.append(f"Question: {question}")
     return "\n".join(lines)
 
@@ -170,7 +198,7 @@ def _drive(session: Any, turn: Turn, mode: str, sources: list, evidence: list, u
     return turn, rounds
 
 
-def ask(question: str, mode: str, provider: Provider, history: list[dict[str, str]] | None = None,
+def ask(question: str, mode: str, provider: Provider, history: list[dict[str, Any]] | None = None,
         on_event: Emit | None = None) -> dict[str, Any]:
     """Answer ``question``. ``on_event`` (optional) receives progress as it happens: ``{"type": "tool", ...}`` when a
     lookup starts, ``{"type": "text", "delta": ...}`` as the answer is written, and ``{"type": "reset"}`` when text
@@ -194,44 +222,59 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
     add_usage(usage, turn.usage)
     turn, left = _drive(session, turn, mode, sources, evidence, usage, MAX_ROUNDS)
     rounds = MAX_ROUNDS - left
+    nudged = False
 
     if turn.stop == "refused":
         answer, check = REFUSED, {"checked": 0, "unsupported": [], "verified": True}
     else:
         answer = turn.text or GAVE_UP
-        started_check = time.perf_counter()
-        check = grounding.check(answer, evidence)
-        timeline.append({"step": "grounding", "ms": round((time.perf_counter() - started_check) * 1000, 1)})
-        if not check["verified"] and turn.stop == "done":
+        check = _check(answer, evidence, timeline)
+        if not check["verified"] and turn.stop == "done" and plan.about_data and not _used_data(sources):
+            # A question about their own data answered with numbers from nowhere: make the model look them up.
+            nudged = True
             if on_event:
                 on_event({"type": "reset", "reason": "checking"})
-            numbers = ", ".join(check["unsupported"])
-            if rounds:  # a data answer: look the values up, or drop them
-                ask_fix = (f"These numbers in your answer are not in any tool result: {numbers}. Call a tool to get the right "
-                           "values, or remove them. Reply with the corrected answer only.")
-            else:  # a general answer (no data was asked for): rewriting is enough, and fetching data would change the subject
-                ask_fix = (f"These numbers in your answer are not from Signal's data or research library: {numbers}. "
-                           "Rewrite the same answer without them. Do not call tools. Reply with the corrected answer only.")
-            repair = session.send_user(ask_fix)
+            nudge = session.send_user(NUDGE.format(numbers=", ".join(check["unsupported"])))
+            add_usage(usage, nudge.usage)
+            nudge, left = _drive(session, nudge, mode, sources, evidence, usage, MAX_ROUNDS - rounds)
+            rounds = MAX_ROUNDS - left
+            if nudge.text and nudge.stop == "done":
+                fixed = _check(nudge.text, evidence, timeline)
+                if _used_data(sources) or len(fixed["unsupported"]) <= len(check["unsupported"]):  # never a worse guess
+                    answer, check, turn = nudge.text, fixed, nudge
+        if not check["verified"] and turn.stop == "done" and _used_data(sources):
+            # A data answer: look the values up, or drop them. General answers are labelled instead (see kind below).
+            if on_event:
+                on_event({"type": "reset", "reason": "checking"})
+            repair = session.send_user(f"These numbers in your answer are not in any tool result: {', '.join(check['unsupported'])}. "
+                                       "Call a tool to get the right values, or remove them. Reply with the corrected answer only.")
             add_usage(usage, repair.usage)
-            repair, _ = _drive(session, repair, mode, sources, evidence, usage, REPAIR_ROUNDS if rounds else 0)
+            repair, _ = _drive(session, repair, mode, sources, evidence, usage, REPAIR_ROUNDS)
             if repair.text and repair.stop == "done":
                 fixed = grounding.check(repair.text, evidence)
                 if len(fixed["unsupported"]) <= len(check["unsupported"]):  # never swap in a worse answer
                     answer, check = repair.text, fixed
             check["repaired"] = True
+        if nudged:
+            check["nudged"] = True
 
+    kind = answer_kind(sources)
+    if kind == "general":
+        check["general"] = True  # numbers here are general knowledge, reported as such rather than stripped
+    suggestions = followups.suggest(question, plan.topics, sources, kind)
     elapsed_ms = (time.perf_counter() - started) * 1000
     latency_ms = round(elapsed_ms)
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))
-    log_timing({"provider": provider.name, "model": provider.model, "prompt_version": version, "mode": mode, "question": question, "rounds": rounds,
-                "route": {"topics": plan.topics, "tools": len(plan.tools), "narrowed": plan.narrowed},
-                "verified": check.get("verified"), "repaired": check.get("repaired", False), "latency_ms": latency_ms,
+    log_timing({"provider": provider.name, "model": provider.model, "prompt_version": version, "mode": mode, "question": question,
+                "rounds": rounds, "kind": kind, "route": {"topics": plan.topics, "tools": len(plan.tools), "narrowed": plan.narrowed},
+                "verified": check.get("verified"), "repaired": check.get("repaired", False), "nudged": nudged, "latency_ms": latency_ms,
                 "summary": timings, "timeline": timeline})
     return {
         "answer": answer,
+        "kind": kind,
         "sources": sources,
         "grounding": check,
+        "follow_ups": suggestions,
         "provider": provider.name,
         "model": provider.model,
         "prompt_version": version,
@@ -244,20 +287,39 @@ def ask(question: str, mode: str, provider: Provider, history: list[dict[str, st
     }
 
 
+def _check(answer: str, evidence: list[Any], timeline: list[dict[str, Any]]) -> dict[str, Any]:
+    started = time.perf_counter()
+    check = grounding.check(answer, evidence)
+    timeline.append({"step": "grounding", "ms": round((time.perf_counter() - started) * 1000, 1)})
+    return check
+
+
+def _used_data(sources: list[dict[str, Any]]) -> bool:
+    return any(s["ok"] and s["tool"] not in NOT_DATA for s in sources)
+
+
+def answer_kind(sources: list[dict[str, Any]]) -> str:
+    """Decided from the lookups, not by the model: "general" when no data tool answered, "mixed" when the person's
+    data and Signal's research library were both used, else "data"."""
+    if not _used_data(sources):
+        return "general"
+    return "mixed" if any(s["ok"] and s["tool"] == "lookup_science" for s in sources) else "data"
+
+
 def _small_talk(question: str, mode: str, provider: Provider, reply: str, timeline: list[dict[str, Any]], started: float,
                 on_event: Emit | None) -> dict[str, Any]:
-    """A fixed reply for greetings and thanks: no model call, so it is instant."""
+    """A fixed reply for greetings, thanks and "what can you do": no model call, so it is instant."""
     if on_event:
         on_event({"type": "text", "delta": reply})
     elapsed_ms = (time.perf_counter() - started) * 1000
     timings = summarize_timeline(timeline, round(elapsed_ms, 1))
     version = prompt_version()
     log_timing({"provider": provider.name, "model": provider.model, "prompt_version": version, "mode": mode, "question": question,
-                "rounds": 0, "route": "small_talk",
+                "rounds": 0, "kind": "general", "route": "small_talk",
                 "verified": True, "repaired": False, "latency_ms": round(elapsed_ms), "summary": timings, "timeline": timeline})
-    return {"answer": reply, "sources": [], "grounding": {"checked": 0, "unsupported": [], "verified": True},
-            "provider": provider.name, "model": provider.model, "prompt_version": version, "privacy": provider.privacy, "rounds": 0, "usage": {},
-            "latency_ms": round(elapsed_ms), "timings": timings, "route": "small_talk"}
+    return {"answer": reply, "kind": "general", "sources": [], "grounding": {"checked": 0, "unsupported": [], "verified": True},
+            "follow_ups": list(followups.STARTERS), "provider": provider.name, "model": provider.model, "prompt_version": version,
+            "privacy": provider.privacy, "rounds": 0, "usage": {}, "latency_ms": round(elapsed_ms), "timings": timings, "route": "small_talk"}
 
 
 def summarize_timeline(timeline: list[dict[str, Any]], latency_ms: float) -> dict[str, float]:

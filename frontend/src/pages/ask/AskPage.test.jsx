@@ -10,7 +10,9 @@ const json = body => new Response(JSON.stringify(body), { status: 200, headers: 
 
 const ANSWER = {
   answer: 'Your sleep score averaged **70.0** last week, down 9.2% from 77.1.',
-  sources: [{ tool: 'compare_periods', args: { metric: 'sleep_score' }, ok: true }],
+  kind: 'data',
+  follow_ups: ['And the week before?', 'How has my sleep score changed over the last 90 days?'],
+  sources: [{ tool: 'compare_periods', args: { metric: 'sleep_score', window: 'last_week', extra: ['x'] }, ok: true }],
   grounding: { checked: 3, unsupported: [], verified: true },
   provider: 'ollama', model: 'qwen3:8b', privacy: 'local', rounds: 1, usage: {}, latency_ms: 2400,
 }
@@ -102,6 +104,30 @@ describe('AskPage', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Ollama stopped.')
   })
 
+  it('offers follow-ups that carry the earlier lookups', async () => {
+    const fetchMock = renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local' },
+      () => new Response(sse(STREAM), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }))
+    fireEvent.click(await screen.findByRole('button', { name: /How did I sleep last week/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'And the week before?' }))
+    await screen.findByText('And the week before?', { selector: 'div' })
+    const calls = fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/ask/stream'))
+    expect(calls).toHaveLength(2)
+    const { question, history } = JSON.parse(calls[1][1].body)
+    expect(question).toBe('And the week before?')
+    expect(history[0]).toEqual({ role: 'user', text: 'How did I sleep last week compared with the week before?' })
+    expect(history[1].sources).toEqual([{ tool: 'compare_periods', args: { metric: 'sleep_score', window: 'last_week' } }])
+  })
+
+  it('labels a general-knowledge answer instead of checking it against the data', async () => {
+    const general = { ...ANSWER, answer: 'HRV is the variation between heartbeats.', kind: 'general', sources: [], follow_ups: [],
+      grounding: { checked: 0, unsupported: [], verified: true, general: true } }
+    renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local' },
+      () => new Response(sse([{ type: 'done', result: general }]), { status: 200 }))
+    fireEvent.click(await screen.findByRole('button', { name: /How did I sleep last week/ }))
+    expect(await screen.findByText(/General knowledge — not from your data/)).toBeTruthy()
+    expect(screen.queryByText(/Numbers verified/)).toBeNull()
+  })
+
   it('warns when answers are sent to Anthropic', async () => {
     renderPage({ provider: 'anthropic', model: 'claude-opus-5-5', reachable: true, error: null, privacy: 'sent_to_anthropic' })
     expect(await screen.findByText(/sent to Anthropic/)).toBeTruthy()
@@ -122,5 +148,23 @@ describe('MiniMarkdown', () => {
     expect(container.querySelector('strong').textContent).toBe('low')
     expect(container.querySelector('b')).toBeNull()
     expect(container.querySelector('p').textContent).toBe('Done.')
+  })
+
+  it('renders italics, code, numbered lists and only http(s) links', () => {
+    const text = '1. *easy* run\n2. `zone 2`\n\nSee [docs](https://example.com) or [bad](javascript:alert(1)).'
+    const { container } = render(<MiniMarkdown text={text} />)
+    expect(container.querySelectorAll('ol li')).toHaveLength(2)
+    expect(container.querySelector('em').textContent).toBe('easy')
+    expect(container.querySelector('code').textContent).toBe('zone 2')
+    const links = container.querySelectorAll('a')
+    expect(links).toHaveLength(1)
+    expect(links[0].getAttribute('href')).toBe('https://example.com')
+    expect(links[0].getAttribute('rel')).toBe('noopener noreferrer')
+    expect(container.textContent).toContain('[bad](javascript:alert(1))')
+  })
+
+  it('leaves underscores in metric names alone', () => {
+    const { container } = render(<MiniMarkdown text="Use pace_per_km and run_km." />)
+    expect(container.querySelector('em')).toBeNull()
   })
 })

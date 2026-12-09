@@ -1,6 +1,7 @@
 """Route a question before the main model sees it: no LLM call, well under a millisecond.
 
 1. Small talk ("hi", "thanks", "who are you") gets a fixed reply, so it never waits for the model.
+   "Who are you / what can you do / help" gets a short overview of what Signal can do.
 2. Everything else gets the tools its topics need. Topics are matched by keyword, and tools are listed
    in one fixed order, so similar questions send the same prompt prefix and Ollama can reuse its cache.
    When no topic matches, or a short follow-up depends on the conversation, every tool is sent:
@@ -15,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from ..agent.tools import TOOLS
 
@@ -23,9 +25,27 @@ SMALL_TALK = re.compile(
     r"ok(?:ay)?|cool|great|nice|bye|see you|who are you|what are you|what can you do|help)\b[\s!.?,:)]*"
     r"(?:signal|there|mate)?[\s!.?)]*$",
     re.IGNORECASE)
-GREETING = ("Hi! I can answer questions about your sleep, recovery, training and journal, and explain what the "
-            "numbers mean. You could ask \"How did I sleep this week?\" or \"What was my training load last week?\"")
+GREETING = ("Hi! I can look into your sleep, recovery, training and journal, or explain anything about them. "
+            "You could ask \"How did I sleep this week?\" or \"What was my training load last week?\"")
 THANKS = "You're welcome! Ask me anything else about your sleep, recovery, training or journal."
+CAPABILITIES = ("I'm **Signal**, an assistant for your Garmin data that runs on this computer. I can:\n\n"
+                "- **Look things up in your data:** sleep, HRV, resting heart rate, Body Battery, stress, steps, workouts, training load "
+                "and your journal. Every number I quote is checked against the data it came from.\n"
+                "- **Do the maths:** averages, totals, bests, week-on-week comparisons, trends, and whether a journal tag (say, alcohol) "
+                "goes with a change in your HRV or sleep.\n"
+                "- **Explain things:** what HRV or zone 2 means, how tapering works and what research says, citing Signal's research "
+                "library. Answers that don't come from your data are labelled as general knowledge.\n\n"
+                "I'm not a doctor and can't diagnose anything. Try a question below, or follow up on an answer with something like "
+                "\"and the week before?\"")
+_ABOUT_ME = re.compile(r"^\s*(?:who are you|what are you|what can you do|help)\b", re.IGNORECASE)
+# A question about the person's own data: "my HRV", "how did I sleep", or a data topic plus a time ("HRV last week").
+# The agent uses this to insist on a lookup when an answer quotes numbers without calling a data tool.
+PERSONAL = re.compile(r"\b(?:my|me|mine|myself)\b|\bi(?:'ve|'m|'d)?\s+(?:did|do|ran|run|slept|sleep|was|am|have|had|felt|feel|walk(?:ed)?|"
+                      r"train(?:ed)?|rode|ride|swam|swim|log(?:ged)?|tag(?:ged)?|wr[io]te|get|got|burn(?:ed|t)?|hit|reach(?:ed)?|"
+                      r"recover(?:ed)?|been|doing)\b", re.IGNORECASE)
+WHEN = re.compile(r"\b(?:today|tonight|yesterday|last (?:night|week|month|year|\d+ (?:days|weeks|months))|this (?:week|month|year|morning)|"
+                  r"recent(?:ly)?|lately|latest|so far|since|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+                  r"(?:january|february|march|april|may|june|july|august|september|october|november|december))\b", re.IGNORECASE)
 
 # Always sent: the lookup and arithmetic tools almost every data question needs.
 CORE = ("get_today", "get_day", "get_daily_series", "summarize_metric", "compare_periods", "metric_by_period", "top_days", "convert")
@@ -60,21 +80,26 @@ class Route:
     topics: list[str] = field(default_factory=list)
     tools: list[str] = field(default_factory=list)  # tool names to send, in registry order
     narrowed: bool = False                      # False when every tool is sent
+    about_data: bool = False                    # the question is about the person's own data, so it needs a lookup
 
 
-def route(question: str, history: list[dict[str, str]] | None = None) -> Route:
+def route(question: str, history: list[dict[str, Any]] | None = None) -> Route:
     if SMALL_TALK.match(question):
         thanks = re.match(r"\s*(?:thanks?|thx|ty|cheers)", question, re.IGNORECASE)
-        return Route("small_talk", reply=THANKS if thanks else GREETING)
+        return Route("small_talk", reply=THANKS if thanks else CAPABILITIES if _ABOUT_ME.match(question) else GREETING)
     text = question
-    if history and len(question.split()) <= 6:  # "and yesterday?", "i mean last week": the topic is earlier on
-        text += " " + " ".join(h["text"] for h in history if h.get("role") == "user")
+    earlier = [h["text"] for h in history or [] if h.get("role") == "user"]
+    if earlier and len(question.split()) <= 6:  # "and yesterday?", "i mean last week": the topic is earlier on
+        text += " " + " ".join(earlier)
     topics = [name for name, (pattern, _) in TOPICS.items() if pattern.search(text)]
     data_topics = [t for t in topics if t != "research"]
+    # A short follow-up to a question about the person's data is about their data too.
+    about_data = bool(PERSONAL.search(question) or (data_topics and WHEN.search(question))
+                      or (earlier and len(question.split()) <= 6 and PERSONAL.search(earlier[-1])))
     if not data_topics and "research" not in topics:
-        return Route("data", topics=topics, tools=list(TOOLS))
+        return Route("data", topics=topics, tools=list(TOOLS), about_data=about_data)
     if os.getenv("ASK_NARROW_TOOLS", "0").strip().lower() not in ("1", "true", "yes", "on"):
-        return Route("data", topics=topics, tools=list(TOOLS))
+        return Route("data", topics=topics, tools=list(TOOLS), about_data=about_data)
     wanted = set(CORE) | {tool for name in topics for tool in TOPICS[name][1]}
     tools = [name for name in ORDER if name in wanted]
-    return Route("data", topics=topics, tools=tools, narrowed=len(tools) < len(TOOLS))
+    return Route("data", topics=topics, tools=tools, narrowed=len(tools) < len(TOOLS), about_data=about_data)

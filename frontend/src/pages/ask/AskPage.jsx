@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
+import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
 import { useAskStream, useLlmStatus } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { MiniMarkdown } from '../../components/MiniMarkdown.jsx'
@@ -15,6 +15,23 @@ const SUGGESTIONS = [
   'How many runs did I do in the last 4 weeks?',
   'Does heat slow me down?',
 ]
+
+const HISTORY_ITEMS = 12  // the API's limit: 6 questions and their answers
+
+/** Earlier lookups travel with each answer (scalar arguments only), so "and the week before?" can repeat them. */
+function historySources(sources = []) {
+  return sources.filter(s => s.ok).slice(0, 8).map(({ tool, args = {} }) => ({
+    tool,
+    args: Object.fromEntries(Object.entries(args).filter(([k, v]) => k.length <= 40 && (v === null || ['number', 'boolean'].includes(typeof v)
+      || (typeof v === 'string' && v.length <= 80))).slice(0, 10)),
+  }))
+}
+
+function conversationHistory(turns) {
+  return turns.flatMap(t => (t.result
+    ? [{ role: 'user', text: t.question }, { role: 'assistant', text: t.result.answer.slice(0, 2000), sources: historySources(t.result.sources) }]
+    : [])).slice(-HISTORY_ITEMS)
+}
 
 export default function AskPage() {
   const { mode } = useMode()
@@ -35,7 +52,7 @@ function AskConversation() {
   const send = text => {
     const q = text.trim()
     if (!q || ask.isPending) return
-    const history = turns.flatMap(t => (t.result ? [{ role: 'user', text: t.question }, { role: 'assistant', text: t.result.answer }] : [])).slice(-6)
+    const history = conversationHistory(turns)
     setTurns(ts => [...ts, { question: q, text: '', lookups: [] }])
     setQuestion('')
     const update = change => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, ...change(t) } : t)))
@@ -82,7 +99,7 @@ function AskConversation() {
             </div>
           </div>
         )}
-        {turns.map((t, i) => <TurnView key={i} turn={t} />)}
+        {turns.map((t, i) => <TurnView key={i} turn={t} onFollowUp={i === turns.length - 1 && !ask.isPending ? send : null} />)}
         <div ref={end} />
         <form className={styles.composer} onSubmit={e => { e.preventDefault(); send(question) }}>
           <input className={inputClass} value={question} maxLength={500} placeholder="Ask about your sleep, HRV, training, steps or journal…"
@@ -103,7 +120,7 @@ function ProviderPill({ status }) {
   return <Pill tone={status.privacy === 'local' ? 'good' : 'warn'} dot={status.reachable && !status.error ? 'var(--status-good)' : 'var(--status-warning)'}>{label}</Pill>
 }
 
-function TurnView({ turn }) {
+function TurnView({ turn, onFollowUp }) {
   const { question, result, error, text, lookups = [], checking, draft } = turn
   const status = checking ? 'Double-checking the numbers…'
     : lookups.length ? `Looking up ${lookups[lookups.length - 1].replace(/_/g, ' ')}…` : 'Looking through your data…'
@@ -119,7 +136,9 @@ function TurnView({ turn }) {
         <div className={styles.answer}>
           <MiniMarkdown text={result.answer} className={styles.markdown} />
           <div className={styles.meta}>
-            {result.grounding.verified
+            {result.route === 'small_talk' ? null : result.kind === 'general'
+              ? <Pill title="Answered from the model's general knowledge (and Signal's research library, if cited), not from your data."><BookOpen size={11} /> General knowledge — not from your data</Pill>
+              : result.grounding.verified
               ? <Pill tone="good"><CheckCircle2 size={11} /> Numbers verified{result.grounding.checked ? ` (${result.grounding.checked})` : ''}</Pill>
               : <Pill tone="warn" title={`Not found in the data: ${result.grounding.unsupported.join(', ')}`}><TriangleAlert size={11} /> Some numbers unverified</Pill>}
             <span className={page.muted}>{result.provider} · {result.model} · {(result.latency_ms / 1000).toFixed(1)} s</span>
@@ -135,6 +154,11 @@ function TurnView({ turn }) {
                 ))}
               </ul>
             </details>
+          )}
+          {onFollowUp && result.follow_ups?.length > 0 && (
+            <div className={styles.followUps} aria-label="Suggested follow-ups">
+              {result.follow_ups.map(text => <button key={text} type="button" className={styles.suggestion} onClick={() => onFollowUp(text)}>{text}</button>)}
+            </div>
           )}
         </div>
       )}
