@@ -4,6 +4,11 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- **Model benchmark:** `python -m evals.benchmark --models qwen3:4b,qwen3:8b,...` runs the evals on each local model and reports accuracy, grounding, p50/p95 latency, tokens/s, GPU share and VRAM as JSON and Markdown.
+- **docs/HARDWARE.md:** which local model to run on which computer (CPU only, 8 GB NVIDIA, Apple Silicon, 12–16 GB VRAM, or Claude), with the KV-cache memory arithmetic.
+
 ## [0.8.0] - 2026-11-29
 
 AI features that stay on your computer by default, plus weather context.

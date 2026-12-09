@@ -68,6 +68,8 @@ Signal's AI runs on **your computer by default**, using [Ollama](https://ollama.
 
 **Setting up the local model:** install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:8b` once (about 5 GB). Signal finds it automatically. Prefer Claude? Choose it in Settings → AI assistants and paste an API key; your questions and the numbers that answer them are then sent to Anthropic.
 
+**Which model for my computer?** `qwen3:8b` on an 8 GB NVIDIA GPU, `qwen3:4b` on a computer without one, `qwen3:14b` with 12–16 GB of VRAM. Details and the memory arithmetic: [docs/HARDWARE.md](docs/HARDWARE.md).
+
 How it works, and how the models are evaluated: [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md) · [backend/evals](backend/evals/README.md).
 
 ## Updating
