@@ -66,6 +66,12 @@ function HealthBody({ h }) {
       {h.by_prompt_version.length > 1 && (
         <p className={page.small}>Prompt versions: {h.by_prompt_version.map(p => `${p.prompt_version} (${p.questions}, ${percent(p.verified_rate)}% verified)`).join(' · ')}</p>
       )}
+      {h.memory && (h.memory.examples > 0 || h.memory.used_rate > 0) && (
+        <p className={page.small}>
+          Learned examples: {h.memory.examples} stored, used in {percent(h.memory.used_rate)}% of answers.
+          Thumbs up {percent(h.memory.with_memory.up_rate)}% with them · {percent(h.memory.without_memory.up_rate)}% without.
+        </p>
+      )}
       {h.recent_down.length > 0 && (
         <div className={page.stack}>
           <b className={page.small}>Recent thumbs down</b>

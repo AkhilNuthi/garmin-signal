@@ -7,6 +7,7 @@ const STATS = { latency_p50_ms: 4800, latency_p95_ms: 12300, verified_rate: 0.96
 const HEALTH = {
   days: 7, questions: 25, small_talk: 2, ...STATS,
   feedback: { up: 9, down: 1, up_rate: 0.9 },
+  memory: { examples: 4, corrected: 1, used_rate: 0.4, with_memory: { up: 4, down: 0, up_rate: 1 }, without_memory: { up: 5, down: 1, up_rate: 0.833 } },
   by_model: [{ provider: 'ollama', model: 'qwen3:8b', questions: 25, ...STATS, up: 9, down: 1, up_rate: 0.9 }],
   by_prompt_version: [{ prompt_version: 'abc123', questions: 25, ...STATS }],
   recent_down: [{ timestamp: '2026-11-17T10:00:00+00:00', answer_id: 'a1', model: 'qwen3:8b', prompt_version: 'abc123', question: 'How far did I run in September?' }],
@@ -34,6 +35,7 @@ describe('AiHealthCard', () => {
     expect(within(row).getByText('25')).toBeTruthy()
     expect(within(row).getByText('9 / 1')).toBeTruthy()
     expect(screen.getByText('How far did I run in September?')).toBeTruthy()
+    expect(screen.getByText(/4 stored, used in 40% of answers/)).toBeTruthy()
     expect(fetch).toHaveBeenCalledWith('/api/ai/health?days=7', expect.anything())
   })
 
