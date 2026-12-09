@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from .. import clock
 from ..agent.tools import TOOLS, compact, run_tool
 from ..observability import LOG_FILE, logger
-from . import grounding, router
+from . import grounding, router, untrusted
 from .base import Provider, ToolResult, Turn, add_usage, prompt
 
 TIMINGS_FILE = Path(os.getenv("ASK_TIMINGS_FILE", str(LOG_FILE.parent / "ask_timings.jsonl")))
@@ -136,12 +136,15 @@ def _run_calls(turn: Turn, mode: str, sources: list[dict[str, Any]], evidence: l
         except Exception as exc:  # a tool bug must not take the request down
             logger.warning("tool failed", extra={"tool": call.name, "error_type": type(exc).__name__})
             content, ok = {"error": "The tool failed; try different arguments."}, False
+        content, removed = untrusted.neutralise(content)  # free text (notes, tags, names) must not steer the model
+        if removed:
+            logger.warning("instruction-like text removed from a tool result", extra={"tool": call.name, "removed": removed})
         if timeline is not None:
             timeline.append({"step": "tool", "tool": call.name, "ok": ok, "ms": round((time.perf_counter() - started) * 1000, 1),
-                             "result_chars": len(json.dumps(content, default=str))})
+                             "result_chars": len(json.dumps(content, default=str)), **({"neutralised": removed} if removed else {})})
         sources.append({"tool": call.name, "args": call.args, "ok": ok})
         if ok:
-            evidence.append(content)
+            evidence.append(untrusted.measured(content))  # numbers typed into notes and names don't count
             evidence.append(call.args)
         results.append(ToolResult(call, content, is_error=not ok))
     return results
