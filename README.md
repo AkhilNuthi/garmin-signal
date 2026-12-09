@@ -68,6 +68,18 @@ Signal's AI runs on **your computer by default**, using [Ollama](https://ollama.
 
 **Setting up the local model:** install [Ollama](https://ollama.com/download) and run `ollama pull qwen3:8b` once (about 5 GB). Signal finds it automatically. Prefer Claude? Choose it in Settings → AI assistants and paste an API key; your questions and the numbers that answer them are then sent to Anthropic.
 
+**Make the local model faster** (optional, recommended on a GPU): set two environment variables for Ollama itself, then restart Ollama. Flash attention and an 8-bit context cache roughly halve the memory the conversation needs, so more of the model fits on the graphics card. The bundled Docker Ollama (`--profile local-ai`) already has them.
+
+- Windows (PowerShell): `setx OLLAMA_FLASH_ATTENTION 1` and `setx OLLAMA_KV_CACHE_TYPE q8_0`, then quit Ollama from the tray and start it again.
+- macOS: `launchctl setenv OLLAMA_FLASH_ATTENTION 1` and `launchctl setenv OLLAMA_KV_CACHE_TYPE q8_0`, then restart the Ollama app.
+- Linux (systemd): `sudo systemctl edit ollama`, add `Environment="OLLAMA_FLASH_ATTENTION=1"` and `Environment="OLLAMA_KV_CACHE_TYPE=q8_0"` under `[Service]`, then `sudo systemctl restart ollama`.
+
+Rate answers with a thumbs up or down. A thumbs down with a comment lets you **try again with that hint**. Thumbs up teach Signal which lookups answered a kind of question well (never the answer itself); turn on **Settings → Learned examples** (below AI assistants) to use them for similar questions, and delete any you don't want there.
+
+Settings → AI assistants shows how much of the model is on the GPU (for example "100% GPU"). The model stays loaded for 10 minutes after a question (`OLLAMA_KEEP_ALIVE` changes it), so the next answer is quick; choosing **Off** or **Free GPU memory now** releases the graphics card at once. Signal picks a context size and answer length for the model's size (`qwen3:4b`, `8b`, `14b`, …); `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT`, `OLLAMA_TIMEOUT_S` and `OLLAMA_THINK` in `.env` override them.
+
+**Which model for my computer?** `qwen3:8b` on an 8 GB NVIDIA GPU (85% correct on held-out evals, ~2.4 s per answer on an RTX 4060), `qwen3:14b` with 12–16 GB of VRAM (95% correct), and on a computer without a capable GPU either Claude (opt-in, fast) or `qwen3:4b` (90% correct with its thinking mode on, but about 30 s or more per answer). Benchmark, details and the memory arithmetic: [docs/HARDWARE.md](docs/HARDWARE.md).
+
 How it works, and how the models are evaluated: [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md) · [backend/evals](backend/evals/README.md).
 
 ## Updating

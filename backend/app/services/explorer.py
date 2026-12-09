@@ -5,6 +5,7 @@ incremental update would credit a tile's first visit to the wrong activity.
 """
 from __future__ import annotations
 
+import math
 import sqlite3
 from collections import defaultdict
 from datetime import date, timedelta
@@ -23,6 +24,9 @@ MAX_ETA_DAYS = 3650  # beyond ten years the pace says nothing useful
 HEATMAP_TOLERANCE_M = 10.0
 PREVIEW_TOLERANCE_M = 25.0
 PREVIEW_MAX_POINTS = 150
+NEAREST_TARGETS = 5
+COMPASS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+MAX_TARGET_RING = 50  # tiles; beyond ~100 km "nearest new tile" stops being a useful suggestion
 
 Point = tuple[float, float]
 
@@ -128,28 +132,127 @@ def _mean_lat(tiles: set[T.Tile]) -> float:
     return (s + n) / 2
 
 
-def tiles_view(state: dict[str, Any], *, today: date) -> dict[str, Any]:
-    """Tile geometry for the map: every tile, the cluster, max square and the next-square gap."""
+def tile_in_zone(tile: T.Tile, zones: list[dict[str, Any]], z: int = T.ZOOM) -> bool:
+    """Whether any privacy zone circle overlaps the tile (nearest point of the tile to the zone centre)."""
+    if not zones:
+        return False
+    west, south, east, north = T.tile_bounds(*tile, z)
+    return any(haversine_m(min(max(zone["lat"], south), north), min(max(zone["lon"], west), east), zone["lat"], zone["lon"])
+               <= zone["radius_m"] for zone in zones)
+
+
+def _centre(tile: T.Tile, z: int = T.ZOOM) -> Point:
+    west, south, east, north = T.tile_bounds(*tile, z)
+    return (south + north) / 2, (west + east) / 2
+
+
+def targets(tiles: set[T.Tile], gap: dict[str, Any] | None, zones: list[dict[str, Any]], *, home: Point | None = None,
+            z: int = T.ZOOM, nearest: int = NEAREST_TARGETS) -> dict[str, Any] | None:
+    """Unvisited tiles worth a trip: the next-square gap, and the ``nearest`` unvisited tiles to an origin.
+
+    The origin is home (a city centre) unless a privacy zone covers it, else the middle of the cluster (or of all
+    tiles). Distances are straight lines from the origin to tile centres. Tiles touching a privacy zone are never targets.
+    """
+    if not tiles:
+        return None
+    if home and not any(haversine_m(*home, zone["lat"], zone["lon"]) <= zone["radius_m"] for zone in zones):
+        origin, kind = home, "home"
+    else:
+        core = T.cluster(tiles) or tiles
+        points = [_centre(t, z) for t in core]
+        origin, kind = (sum(p[0] for p in points) / len(points), sum(p[1] for p in points) / len(points)), "cluster" if core is not tiles else "tiles"
+
+    def entry(tile: T.Tile) -> dict[str, Any]:
+        lat, lon = _centre(tile, z)
+        heading = math.degrees(math.atan2((lon - origin[1]) * math.cos(math.radians(origin[0])), lat - origin[0])) % 360
+        return {"x": tile[0], "y": tile[1], "km": round(haversine_m(*origin, lat, lon) / 1000, 1),
+                "direction": COMPASS[round(heading / 45) % 8]}
+
+    ox, oy = (int(v) for v in T.to_tile_f(*origin, z))
+    found: list[tuple[float, T.Tile]] = []
+    for r in range(MAX_TARGET_RING + 1):
+        ring = [(ox + dx, oy + dy) for dx in range(-r, r + 1) for dy in range(-r, r + 1) if max(abs(dx), abs(dy)) == r]
+        found += [(haversine_m(*origin, *_centre(t, z)), t) for t in ring if t not in tiles and not tile_in_zone(t, zones, z)]
+        found.sort()
+        # Anything in a later ring is at least (r) tiles away; stop once the shortlist is closer than that.
+        if len(found) >= nearest and found[nearest - 1][0] <= r * T.tile_size_km(origin[0], z) * 1000:
+            break
+    square = [t for t in (gap or {}).get("missing_tiles", []) if not tile_in_zone(t, zones, z)]
+    return {"origin": kind, "square": [entry(t) for t in square], "nearest": [entry(t) for _, t in found[:nearest]]}
+
+
+def tiles_view(state: dict[str, Any], *, today: date, zones: list[dict[str, Any]] | None = None,
+               home: Point | None = None) -> dict[str, Any]:
+    """Tile geometry for the map: every tile, the cluster, max square, the next-square gap and targets.
+
+    Tiles overlapping a privacy zone are left out (``hidden`` counts them); totals elsewhere still include them.
+    """
     tiles = set(state["tiles"])
     blob = T.cluster(tiles)
     square = T.max_square(tiles)
     gap = T.next_square_gap(tiles, square["size"] + 1)
     fresh = iso(today - timedelta(days=6))
     z = state.get("zoom", T.ZOOM)
+    hidden = {t for t in tiles if tile_in_zone(t, zones or [], z)}
     return {
         "zoom": z,
         "tiles": [{"x": x, "y": y, "first_date": t["first_date"], "visits": t["visit_count"],
                    "cluster": (x, y) in blob, "new": t["first_date"] >= fresh}
-                  for (x, y), t in sorted(state["tiles"].items())],
+                  for (x, y), t in sorted(state["tiles"].items()) if (x, y) not in hidden],
+        "hidden": len(hidden),
+        "hidden_dates": sorted(state["tiles"][t]["first_date"] for t in hidden),  # dates only, so a replay can count them
         "max_square": square if square["size"] else None,
-        "gap": {"size": gap["size"], "x": gap["x"], "y": gap["y"], "missing": [list(t) for t in gap["missing_tiles"]]} if gap else None,
+        "gap": {"size": gap["size"], "x": gap["x"], "y": gap["y"],
+                "missing": [list(t) for t in gap["missing_tiles"] if not tile_in_zone(t, zones or [], z)]} if gap else None,
+        "targets": targets(tiles, gap, zones or [], home=home, z=z),
     }
+
+
+def in_period(day: str, since: str | None, until: str | None) -> bool:
+    return (since is None or day >= since) and (until is None or day <= until)
+
+
+def period_view(tracks: list[dict[str, Any]], full: dict[str, Any], *, since: str | None, until: str | None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Explorer state for the tracks recorded in [since, until], and its totals.
+
+    ``tiles`` counts tiles touched in the period; ``new_tiles`` those whose first visit ever falls in it.
+    """
+    state = build([t for t in tracks if in_period(t["start_date"], since, until)])
+    keys = set(state["tiles"])
+    totals = {"since": since, "until": until, "tiles": len(keys), "max_square": T.max_square(keys)["size"],
+              "cluster": len(T.cluster(keys)), "gps_activities": len(state["activities"]),
+              "new_tiles": sum(1 for t in keys if t in full["tiles"] and in_period(full["tiles"][t]["first_date"], since, until))}
+    return state, totals
+
+
+RECORD_IDS = ("fastest_pace", "longest_run", "most_climbing")
+
+
+def route_records(activities: list[dict[str, Any]], tracks: list[dict[str, Any]], *, since: str | None = None,
+                  until: str | None = None) -> list[dict[str, Any]]:
+    """Personal records that have a GPS route: fastest 5 km+ run pace, longest run, most climbing, and the longest
+    activity of every other sport with a distance. Built on ``training.personal_records``."""
+    from .training import personal_records
+
+    tracked = {str(t["activity_id"]) for t in tracks}
+    pool = [a for a in activities if str(a["activity_id"]) in tracked and in_period(a["start_date"], since, until)]
+    names = {str(a["activity_id"]): a for a in pool}
+    records = [r for r in personal_records(pool) if r["id"] in RECORD_IDS]
+    records.sort(key=lambda r: RECORD_IDS.index(r["id"]))
+    for sport in sorted({a["sport"] for a in pool} - {"Run"}):
+        far = [a for a in pool if a["sport"] == sport and a.get("distance_meters")]
+        if far:
+            top = max(far, key=lambda a: a["distance_meters"])
+            records.append({"id": f"longest_{sport.lower()}", "title": f"Longest {sport.lower()}", "value": round(top["distance_meters"] / 1000, 2),
+                            "unit": "km", "date": top["start_date"], "activity_id": top["activity_id"]})
+    return [{**r, "activity_id": str(r["activity_id"]), "sport": names[str(r["activity_id"])]["sport"],
+             "name": names[str(r["activity_id"])].get("name")} for r in records]
 
 
 # --- geometry ---------------------------------------------------------------------------------
 
 def trim_privacy(segments: list[list[Point]], zones: list[dict[str, Any]]) -> list[list[Point]]:
-    """Drop points inside any privacy zone, splitting lines there. Applied to geometry only, never to tiles."""
+    """Drop points inside any privacy zone, splitting lines there. Applied to geometry only, never to tile counts."""
     if not zones:
         return segments
     out: list[list[Point]] = []
@@ -176,13 +279,14 @@ def geometry(track: dict[str, Any], zones: list[dict[str, Any]], tolerance_m: fl
     return [[[lon, lat] for lat, lon in s] for s in trim_privacy(segments, zones)]
 
 
-def heatmap(tracks: list[dict[str, Any]], zones: list[dict[str, Any]], *, sport: str | None = None, since: str | None = None) -> dict[str, Any]:
+def heatmap(tracks: list[dict[str, Any]], zones: list[dict[str, Any]], *, sport: str | None = None, since: str | None = None,
+            until: str | None = None) -> dict[str, Any]:
     lines = []
     for t in tracks:
-        if (sport and t["sport"] != sport) or (since and t["start_date"] < since):
+        if (sport and t["sport"] != sport) or not in_period(t["start_date"], since, until):
             continue
         for coords in geometry(t, zones, HEATMAP_TOLERANCE_M):
-            lines.append({"activity_id": str(t["activity_id"]), "sport": t["sport"], "coords": coords})
+            lines.append({"activity_id": str(t["activity_id"]), "sport": t["sport"], "date": t["start_date"], "coords": coords})
     return {"count": len({line["activity_id"] for line in lines}), "lines": lines}
 
 

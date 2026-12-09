@@ -1,0 +1,434 @@
+{
+  "date": "2026-12-09",
+  "eval_args": [
+    "--split",
+    "heldout",
+    "--sample",
+    "60",
+    "--seed",
+    "1"
+  ],
+  "models": [
+    {
+      "model": "qwen3:4b",
+      "disk_bytes": 2497293931,
+      "parameter_size": "4.0B",
+      "quantization": "Q4_K_M",
+      "options": {
+        "profile": "small",
+        "num_ctx": 12288,
+        "num_predict": 600,
+        "timeout_s": 300
+      },
+      "warmup": {
+        "load_ms": 3977.8,
+        "prompt_ms": 2431.6,
+        "generate_ms": 0.0,
+        "server_ms": 6435.4
+      },
+      "summary": {
+        "provider": "ollama",
+        "model": "qwen3:4b",
+        "prompt_version": "c67a9356ef18",
+        "n": 60,
+        "runs": 60,
+        "errors": 0,
+        "judge_skipped": 1,
+        "tool_selection_pct": 53.3,
+        "correct_pct": 49.2,
+        "correct_ci95": [
+          36.8,
+          61.6
+        ],
+        "grounded_pct": 51.7,
+        "judge_pass_pct": null,
+        "latency_p50_ms": 11813,
+        "mean_rounds": 0.48,
+        "usd_per_question": null,
+        "by_category": {
+          "aggregate": 65.4,
+          "compare": 0.0,
+          "lookup": 47.6,
+          "tag": 50.0,
+          "unanswerable": 33.3
+        },
+        "by_split": {
+          "heldout": {
+            "n": 59,
+            "correct_pct": 49.2
+          }
+        },
+        "by_tag": {
+          "compare": {
+            "n": 7,
+            "correct_pct": 0.0
+          },
+          "count": {
+            "n": 6,
+            "correct_pct": 33.3
+          },
+          "data-edge": {
+            "n": 2,
+            "correct_pct": 0.0
+          },
+          "dates": {
+            "n": 4,
+            "correct_pct": 25.0
+          },
+          "day": {
+            "n": 16,
+            "correct_pct": 43.8
+          },
+          "false-premise": {
+            "n": 1,
+            "correct_pct": 0.0
+          },
+          "generated": {
+            "n": 45,
+            "correct_pct": 51.1
+          },
+          "journal": {
+            "n": 2,
+            "correct_pct": 50.0
+          },
+          "multi-part": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "phrasing": {
+            "n": 2,
+            "correct_pct": 100.0
+          },
+          "ranking": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "sport": {
+            "n": 1,
+            "correct_pct": 0.0
+          },
+          "stat:max": {
+            "n": 1,
+            "correct_pct": 0.0
+          },
+          "stat:mean": {
+            "n": 9,
+            "correct_pct": 100.0
+          },
+          "stat:min": {
+            "n": 1,
+            "correct_pct": 0.0
+          },
+          "stat:total": {
+            "n": 5,
+            "correct_pct": 100.0
+          },
+          "unanswerable": {
+            "n": 3,
+            "correct_pct": 33.3
+          }
+        }
+      },
+      "latency_p50_ms": 12994,
+      "latency_p95_ms": 24624,
+      "tokens_per_s": 59.0,
+      "prompt_tokens_per_s": 50229,
+      "mean_output_tokens": 817,
+      "loaded_bytes": 3643539455,
+      "vram_bytes": 3643539455,
+      "gpu_percent": 100,
+      "context_length": 12288,
+      "nvidia": {
+        "gpu": "NVIDIA GeForce RTX 4060",
+        "memory_used_mib": 3620,
+        "memory_total_mib": 8188,
+        "driver": "610.88"
+      },
+      "results_file": "C:\\Users\\user\\AppData\\Local\\Temp\\signal-benchmark-urex9n7k\\qwen3_4b.json"
+    },
+    {
+      "model": "qwen3:8b",
+      "disk_bytes": 5225388164,
+      "parameter_size": "8.2B",
+      "quantization": "Q4_K_M",
+      "options": {
+        "profile": "medium",
+        "num_ctx": 12288,
+        "num_predict": 800,
+        "timeout_s": 180
+      },
+      "warmup": {
+        "load_ms": 2100.7,
+        "prompt_ms": 3850.8,
+        "generate_ms": 0.0,
+        "server_ms": 5971.1
+      },
+      "summary": {
+        "provider": "ollama",
+        "model": "qwen3:8b",
+        "prompt_version": "c67a9356ef18",
+        "n": 60,
+        "runs": 60,
+        "errors": 0,
+        "judge_skipped": 1,
+        "tool_selection_pct": 100.0,
+        "correct_pct": 84.7,
+        "correct_ci95": [
+          73.5,
+          91.8
+        ],
+        "grounded_pct": 98.3,
+        "judge_pass_pct": null,
+        "latency_p50_ms": 2354,
+        "mean_rounds": 1.02,
+        "usd_per_question": null,
+        "by_category": {
+          "aggregate": 84.6,
+          "compare": 100.0,
+          "lookup": 76.2,
+          "tag": 100.0,
+          "unanswerable": 100.0
+        },
+        "by_split": {
+          "heldout": {
+            "n": 59,
+            "correct_pct": 84.7
+          }
+        },
+        "by_tag": {
+          "compare": {
+            "n": 7,
+            "correct_pct": 100.0
+          },
+          "count": {
+            "n": 6,
+            "correct_pct": 100.0
+          },
+          "data-edge": {
+            "n": 2,
+            "correct_pct": 50.0
+          },
+          "dates": {
+            "n": 4,
+            "correct_pct": 75.0
+          },
+          "day": {
+            "n": 16,
+            "correct_pct": 81.2
+          },
+          "false-premise": {
+            "n": 1,
+            "correct_pct": 0.0
+          },
+          "generated": {
+            "n": 45,
+            "correct_pct": 88.9
+          },
+          "journal": {
+            "n": 2,
+            "correct_pct": 100.0
+          },
+          "multi-part": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "phrasing": {
+            "n": 2,
+            "correct_pct": 50.0
+          },
+          "ranking": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "sport": {
+            "n": 1,
+            "correct_pct": 0.0
+          },
+          "stat:max": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "stat:mean": {
+            "n": 9,
+            "correct_pct": 100.0
+          },
+          "stat:min": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "stat:total": {
+            "n": 5,
+            "correct_pct": 60.0
+          },
+          "unanswerable": {
+            "n": 3,
+            "correct_pct": 100.0
+          }
+        }
+      },
+      "latency_p50_ms": 2382,
+      "latency_p95_ms": 7059,
+      "tokens_per_s": 39.9,
+      "prompt_tokens_per_s": 54967,
+      "mean_output_tokens": 99,
+      "loaded_bytes": 5956540824,
+      "vram_bytes": 5956540824,
+      "gpu_percent": 100,
+      "context_length": 12288,
+      "nvidia": {
+        "gpu": "NVIDIA GeForce RTX 4060",
+        "memory_used_mib": 5850,
+        "memory_total_mib": 8188,
+        "driver": "610.88"
+      },
+      "results_file": "C:\\Users\\user\\AppData\\Local\\Temp\\signal-benchmark-urex9n7k\\qwen3_8b.json"
+    },
+    {
+      "model": "qwen3:14b",
+      "disk_bytes": 9276198565,
+      "parameter_size": "14.8B",
+      "quantization": "Q4_K_M",
+      "options": {
+        "profile": "large",
+        "num_ctx": 12288,
+        "num_predict": 1000,
+        "timeout_s": 240
+      },
+      "warmup": {
+        "load_ms": 8389.6,
+        "prompt_ms": 25406.8,
+        "generate_ms": 0.0,
+        "server_ms": 33821.4
+      },
+      "summary": {
+        "provider": "ollama",
+        "model": "qwen3:14b",
+        "prompt_version": "c67a9356ef18",
+        "n": 60,
+        "runs": 60,
+        "errors": 0,
+        "judge_skipped": 1,
+        "tool_selection_pct": 100.0,
+        "correct_pct": 94.9,
+        "correct_ci95": [
+          86.1,
+          98.3
+        ],
+        "grounded_pct": 96.7,
+        "judge_pass_pct": null,
+        "latency_p50_ms": 20778,
+        "mean_rounds": 0.95,
+        "usd_per_question": null,
+        "by_category": {
+          "aggregate": 100.0,
+          "compare": 100.0,
+          "lookup": 85.7,
+          "tag": 100.0,
+          "unanswerable": 100.0
+        },
+        "by_split": {
+          "heldout": {
+            "n": 59,
+            "correct_pct": 94.9
+          }
+        },
+        "by_tag": {
+          "compare": {
+            "n": 7,
+            "correct_pct": 100.0
+          },
+          "count": {
+            "n": 6,
+            "correct_pct": 100.0
+          },
+          "data-edge": {
+            "n": 2,
+            "correct_pct": 100.0
+          },
+          "dates": {
+            "n": 4,
+            "correct_pct": 75.0
+          },
+          "day": {
+            "n": 16,
+            "correct_pct": 87.5
+          },
+          "false-premise": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "generated": {
+            "n": 45,
+            "correct_pct": 95.6
+          },
+          "journal": {
+            "n": 2,
+            "correct_pct": 100.0
+          },
+          "multi-part": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "phrasing": {
+            "n": 2,
+            "correct_pct": 100.0
+          },
+          "ranking": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "sport": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "stat:max": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "stat:mean": {
+            "n": 9,
+            "correct_pct": 100.0
+          },
+          "stat:min": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "stat:total": {
+            "n": 5,
+            "correct_pct": 100.0
+          },
+          "unanswerable": {
+            "n": 3,
+            "correct_pct": 100.0
+          }
+        }
+      },
+      "latency_p50_ms": 20934,
+      "latency_p95_ms": 40721,
+      "tokens_per_s": 5.4,
+      "prompt_tokens_per_s": 14761,
+      "mean_output_tokens": 114,
+      "loaded_bytes": 10609219335,
+      "vram_bytes": 6166381853,
+      "gpu_percent": 58,
+      "context_length": 12288,
+      "nvidia": {
+        "gpu": "NVIDIA GeForce RTX 4060",
+        "memory_used_mib": 6064,
+        "memory_total_mib": 8188,
+        "driver": "610.88"
+      },
+      "results_file": "C:\\Users\\user\\AppData\\Local\\Temp\\signal-benchmark-urex9n7k\\qwen3_14b.json"
+    }
+  ],
+  "host": {
+    "platform": "Windows 11",
+    "ollama_version": "0.40.21",
+    "nvidia": {
+      "gpu": "NVIDIA GeForce RTX 4060",
+      "memory_used_mib": 5850,
+      "memory_total_mib": 8188,
+      "driver": "610.88"
+    }
+  }
+}

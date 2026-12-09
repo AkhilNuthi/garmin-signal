@@ -20,6 +20,8 @@ export const keys = {
   weather: (mode, days) => ['weather', mode, days],
   reports: mode => ['reports', mode],
   llmStatus: ['llm', 'status'],
+  aiHealth: days => ['llm', 'health', days],
+  askMemory: ['llm', 'memory'],
   agentToken: ['agent', 'token'],
   explorer: (mode, ...rest) => ['explorer', mode, ...rest],
 }
@@ -150,9 +152,16 @@ export const useRegenerateReport = () =>
     request(`/api/reports/weekly/${weekStart}/regenerate`, { method: 'POST', params: { mode: 'live', use_model: useModel } }), ['reports'])
 
 export const useLlmStatus = () => useQuery({ queryKey: keys.llmStatus, queryFn: ({ signal }) => request('/api/llm/status', { signal }), staleTime: 30_000 })
+export const useAiHealth = (days = 7) =>
+  useQuery({ queryKey: keys.aiHealth(days), queryFn: ({ signal }) => request('/api/ai/health', { signal, params: { days } }), staleTime: 60_000 })
 export const useSaveAnthropicKey = () =>
   useLiveMutation(key => request('/api/llm/anthropic-key', { method: 'PUT', body: { key } }), ['settings', 'llm'])
 export const useClearAnthropicKey = () => useLiveMutation(() => request('/api/llm/anthropic-key', { method: 'DELETE' }), ['settings', 'llm'])
+/** Free the local model's GPU memory now; the response is the fresh /api/llm/status. */
+export const useUnloadModel = () => {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: () => request('/api/llm/unload', { method: 'POST' }), onSuccess: data => client.setQueryData(keys.llmStatus, data) })
+}
 
 export const useAgentToken = enabled =>
   useQuery({ queryKey: keys.agentToken, queryFn: ({ signal }) => request('/api/agent/token', { signal }), enabled, staleTime: Infinity })
@@ -170,20 +179,43 @@ export const useAsk = () => {
   return useMutation({ mutationFn: ({ question, history }) => request('/api/ask', { method: 'POST', body: { question, history }, params: { mode } }) })
 }
 
-/** Ask with a streamed reply: onEvent gets tool lookups, answer text as it's written, then { type: 'done', result }. */
+/** Ask with a streamed reply: onEvent gets tool lookups, answer text as it's written, then { type: 'done', result }.
+ * A retry of a wrong answer adds `hint` (what was wrong) and `retryOf` (its answer_id). */
 export const useAskStream = () => {
   const { mode } = useMode()
   return useMutation({
-    mutationFn: ({ question, history, onEvent }) =>
-      stream('/api/ask/stream', { body: { question, history }, params: { mode }, onEvent }),
+    mutationFn: ({ question, history, onEvent, hint, retryOf }) =>
+      stream('/api/ask/stream', { body: { question, history, ...(hint ? { hint, retry_of: retryOf } : {}) }, params: { mode }, onEvent }),
   })
 }
 
+/** Thumbs up / down on one answer: `{ answerId, rating: 'up' | 'down', comment? }`. Replies `{ learned, retry }`. */
+export const useAskFeedback = () => {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ answerId, rating, comment }) =>
+      request('/api/ask/feedback', { method: 'POST', body: { answer_id: answerId, rating, ...(comment ? { comment } : {}) } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: keys.askMemory }),
+  })
+}
+
+/** What Ask learned from thumbs up: `{ enabled, count, examples: [{ id, phrasings, tools, strength, source }] }`. */
+export const useAskMemory = enabled =>
+  useQuery({ queryKey: keys.askMemory, queryFn: ({ signal }) => request('/api/ask/memory', { signal }), enabled, staleTime: 30_000 })
+export const useForgetExample = () => useLiveMutation(id => request(`/api/ask/memory/${encodeURIComponent(id)}`, { method: 'DELETE' }), ['llm'])
+export const useForgetAllExamples = () => useLiveMutation(() => request('/api/ask/memory', { method: 'DELETE' }), ['llm'])
+
 // --- Explorer ----------------------------------------------------------------------------------
 export const useExplorer = () => useModeQuery(mode => keys.explorer(mode, 'summary'), '/api/explorer')
-export const useExplorerTiles = () => useModeQuery(mode => keys.explorer(mode, 'tiles'), '/api/explorer/tiles')
-export const useRouteHeatmap = sport =>
-  useModeQuery(mode => keys.explorer(mode, 'heatmap', sport ?? 'all'), '/api/explorer/heatmap', sport ? { sport } : {}, { placeholderData: keepPreviousData })
+// `range` is null (all time) or { since, until } from the Explorer's year/month filter.
+const rangeKey = range => (range ? `${range.since}..${range.until}` : 'all')
+export const useExplorerTiles = (range = null) =>
+  useModeQuery(mode => keys.explorer(mode, 'tiles', rangeKey(range)), '/api/explorer/tiles', range ?? {}, { placeholderData: keepPreviousData })
+export const useRouteHeatmap = (sport, range = null) =>
+  useModeQuery(mode => keys.explorer(mode, 'heatmap', sport ?? 'all', rangeKey(range)), '/api/explorer/heatmap', { ...(sport ? { sport } : {}), ...range },
+    { placeholderData: keepPreviousData })
+export const useExplorerRecords = (range = null) =>
+  useModeQuery(mode => keys.explorer(mode, 'records', rangeKey(range)), '/api/explorer/records', range ?? {}, { placeholderData: keepPreviousData })
 export const useTrack = activityId =>
   useModeQuery(mode => keys.explorer(mode, 'track', activityId), `/api/activities/${encodeURIComponent(activityId ?? '')}/track`, {}, { enabled: Boolean(activityId), retry: false })
 export const usePrivacyZones = () => useModeQuery(mode => keys.explorer(mode, 'zones'), '/api/explorer/privacy-zones')

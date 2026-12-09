@@ -4,6 +4,52 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+Ask Signal becomes conversational and production-ready (injection defence, feedback, health panel, eval gate, a measured model benchmark), and the Explorer gets replay, targets, records and a period filter.
+
+### Added
+
+- **Prompt versioning:** every Ask answer, `ask_timings.jsonl` line and eval run records `prompt_version` (a short hash of the system prompt and tool schemas) and the model, so results can be traced to the exact prompt.
+- **Ask Signal is conversational:** general questions ("what is HRV?", "how should I taper for a 10K?") are answered from general knowledge and labelled "General knowledge — not from your data" (`kind: "general"`, decided from the tools used, not by the model). Questions about your own numbers still must use tools: an answer that quotes numbers without looking anything up gets one nudge to fetch the data. Data answers keep strict grounding and the repair turn.
+- **Follow-ups that work:** earlier answers carry the lookups they made, so "and the week before?" repeats the same lookup with new dates. Each answer offers 2–3 suggested follow-up questions as clickable chips (`follow_ups`, chosen without a model call).
+- **Friendlier answers:** concise by default, longer when explaining, with markdown (bold, lists, inline code, links) rendered safely. "Who are you / what can you do" gets an instant overview of what Signal can do.
+- **Answer feedback:** thumbs up / down (with an optional comment) on every Ask answer, saved with its question, answer, model and prompt version to `logs/ask_feedback.jsonl` (`POST /api/ask/feedback`). Every answer and timings line now has an `answer_id`. `scripts/feedback_to_evals.py` turns thumbs-down answers into draft eval items for review.
+- **Adversarial evals:** `evals/adversarial.jsonl` plants prompt injections in journal notes, tags and a workout name for one question at a time (`python -m evals.run --adversarial`).
+- **AI health** in Settings (`GET /api/ai/health`): questions, p50/p95 latency, verified and repair rates, writing speed (tokens/s) and thumbs up/down over 7, 30 or 90 days, by model and by prompt version, with the latest thumbs-down questions. Computed from Ask Signal's local logs.
+- **Ask learns from your ratings:** a thumbs up on a verified data answer stores the lookups behind it (never the answer or its numbers) as an example keyed by a time-slotted signature, so "steps last week" and "steps in October" are one lesson. Switched on, similar questions get up to two examples in the question message (the cached system prompt is unchanged). A thumbs down with a comment offers **Try again with this hint**, and a thumbs up on the retry stores the corrected lookups. Settings → **Learned examples** (below AI assistants) lists, deletes and forgets them and has the on/off toggle (`ask_memory_enabled`, `ASK_MEMORY`); `GET`/`DELETE /api/ask/memory`. Off by default: on a 60-item held-out eval it scored 91.5% vs 88.1% correct, within noise, at +0.26 s p50 (see "Learning from feedback" in `docs/AI_ARCHITECTURE.md`).
+- **AI health** shows how many answers used a learned example and the thumbs-up rate with and without one.
+- **`evals/run.py --memory-from <results.json>`** seeds learned examples from an earlier run's correct dev items to measure their effect.
+- **Free GPU memory now** in Settings → AI assistants while the local model is loaded (`POST /api/llm/unload`); the next question reloads it. The Ask page header shows the model and how much memory it holds ("Local · qwen3:8b · 6.0 GB loaded" or "Ask is off"), linking to these settings.
+- **GPU share of the local model** in Settings → AI assistants ("100% GPU"), from Ollama's `/api/ps`, with a hint when part of it runs on the CPU.
+- **Model profiles:** context size, answer cap and timeout follow the model's size, so `qwen3:4b` and `qwen3:14b` work out of the box. `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and the new `OLLAMA_TIMEOUT_S` still override them.
+- **Eval gate:** `python -m evals.gate` fails when accuracy or grounding falls below a threshold or drops against a baseline (compared on shared items). A scheduled or manual `evals_gate` CI job runs it on a 30-item Claude Haiku sample.
+- **Offline eval test in CI:** a scripted provider answers golden items through the real agent loop, tools and grounding, with no model.
+- **Model benchmark:** `python -m evals.benchmark --models qwen3:4b,qwen3:8b,...` runs the evals on each local model and reports accuracy, grounding, p50/p95 latency, tokens/s, GPU share and VRAM as JSON and Markdown.
+- **docs/HARDWARE.md:** which local model to run on which computer (CPU only, 8 GB NVIDIA, Apple Silicon, 12–16 GB VRAM, or Claude), with the KV-cache memory arithmetic.
+- **Production readiness checklist** in `docs/AI_ARCHITECTURE.md`: grounding, evals, CI gate, versioning, observability, feedback, guards, privacy, cost and MCP security, each with where it lives in the code.
+- **Unlock replay** on the Explorer map: play or scrub through time and watch tiles unlock by first-visit date, with the date and a running tile count. Steps instead of animating under *prefers-reduced-motion*. Heatmap lines now carry their `date`; `/api/explorer/tiles` adds `hidden_dates`.
+- **Explorer targets:** the exact tiles that would grow your max square to N+1 and the five nearest unexplored tiles (from your home city, or the middle of your cluster), with straight-line distance and direction. Shown as an orange map layer and a "Where to explore next" card; picking one zooms the map to it. Never inside a privacy zone.
+- **Records on the Explorer map:** fastest 5 km+ pace, longest run, most climbing and the longest walk, ride or hike, as a list that draws the route (`GET /api/explorer/records`).
+- **Year and month filter** on Explorer: the map, tiles, records and headline numbers for one period (`since`/`until` on `/api/explorer/tiles`, `/api/explorer/heatmap` and `/api/explorer/records`). The static demo records every period.
+
+### Changed
+
+- **The local model is freed sooner:** Ollama now keeps it loaded for 10 idle minutes instead of 30 (`OLLAMA_KEEP_ALIVE` still overrides). The first question after a longer pause waits a few seconds while it reloads.
+- Clearer setup messages when Ollama isn't running or the model isn't downloaded, with the exact command to run.
+- The bundled `ollama` Compose service runs with flash attention and a q8_0 KV cache. The README explains how to set both on your own Ollama.
+
+### Security
+
+- **Prompt-injection defence for Ask Signal:** tool results are fenced as data (`<tool_data>`), the system prompt says text inside is never an instruction, notes, tags and names containing instruction-like text are removed, and numbers typed into them never count as evidence, before the model or the grounding check sees them.
+
+### Fixed
+
+- **qwen3:4b answers questions again:** with thinking off it wrote its reasoning into the answer and never called a tool (49% correct on held-out evals). Small models now run with Ollama's thinking mode on (`OLLAMA_THINK` overrides): 90% correct, at ~27 s per answer.
+- **Ratings survive a restart:** an answer that is no longer in memory is found in `ask_timings.jsonl` (which now logs each answer's lookups, kind and memory hits), instead of "too old to rate".
+- **Turning Ask off frees the GPU:** switching Settings → AI assistants to Off or Claude, or choosing another local model, unloads the previous model from Ollama right away instead of holding ~6 GB of VRAM until `keep_alive` expires. Warm-up and weekly reports load nothing while Ask is off.
+- **Privacy zones now hide tiles too:** Explorer tiles that touch a zone are no longer drawn or returned by `/api/explorer/tiles` (a new `hidden` count says how many). Totals still include them. The Privacy zones card explains what a zone does.
+
 ## [0.8.0] - 2026-11-29
 
 AI features that stay on your computer by default, plus weather context.

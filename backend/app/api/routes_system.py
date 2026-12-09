@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from .. import config, repository, scheduler, settings_store
 from ..database import connection
 from ..garmin import GarminApiError, GarminClient
+from ..llm import ollama_provider
 from ..migrations import schema_version
 from ..observability import logger, recent_logs
 from .schemas import ConnectRequest, PreferencesPatch, SettingsResponse
@@ -51,26 +52,32 @@ def settings() -> dict[str, Any]:
                 "provider": settings_store.llm_provider(),
                 "models": {p: settings_store.llm_model(p) for p in ("ollama", "anthropic")},
                 "anthropic_key_source": settings_store.anthropic_key_source(),
+                "memory_enabled": settings_store.ask_memory_enabled(),
             },
         }
 
 
+def _local_model() -> str | None:
+    return settings_store.llm_model("ollama") if settings_store.llm_provider() == "ollama" else None
+
+
 @router.put("/preferences", response_model=SettingsResponse)
 def save_preferences(payload: PreferencesPatch) -> dict[str, Any]:
+    before = _local_model()
     with connection() as db:
         for key in payload.model_fields_set:
             value = getattr(payload, key)
             repository.set_preference(db, key, value.isoformat() if hasattr(value, "isoformat") else value)
     if payload.model_fields_set & {"sync_daily_at", "timezone"}:
         scheduler.reschedule()
+    if before and before != _local_model():  # switched off, to Claude, or to another model: free the old one's GPU memory
+        ollama_provider.unload(settings_store.ollama_url(), before)
     return settings()
 
 
 @router.put("/connection", response_model=SettingsResponse)
 def connect(payload: ConnectRequest) -> dict[str, Any]:
     """Check the Personal API key with Garmin, then store it locally. It is never returned."""
-    if settings_store.locked()["garmin_key"]:
-        raise HTTPException(status_code=409, detail="The Garmin key is set by GARMIN_PERSONAL_API_KEY in the environment; change it there.")
     try:
         _client(payload.api_key.strip()).access_token(force_refresh=True)
     except GarminApiError as exc:
@@ -85,7 +92,7 @@ def connect(payload: ConnectRequest) -> dict[str, Any]:
 
 @router.delete("/connection", response_model=SettingsResponse)
 def disconnect() -> dict[str, Any]:
-    """Forget the key entered in the app. Synced data stays."""
+    """Forget the key entered in the app (a GARMIN_PERSONAL_API_KEY in the environment then applies again). Synced data stays."""
     with connection() as db:
         settings_store.clear_garmin_api_key(db)
     return settings()

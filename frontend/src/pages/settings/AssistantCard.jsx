@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Bot, Copy, Eye, EyeOff, KeyRound, RefreshCw, Trash2 } from 'lucide-react'
-import { useAgentToken, useClearAnthropicKey, useLlmStatus, useRotateAgentToken, useSaveAnthropicKey, useSavePreferences } from '../../api/hooks.js'
+import { Bot, Copy, Eye, EyeOff, KeyRound, MemoryStick, RefreshCw, Trash2 } from 'lucide-react'
+import { useAgentToken, useClearAnthropicKey, useLlmStatus, useRotateAgentToken, useSaveAnthropicKey, useSavePreferences, useUnloadModel } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
 import { Button, Card, CardHeader, Field, Pill, Segmented, inputClass } from '../../components/ui/index.jsx'
@@ -31,6 +31,7 @@ export function AssistantCard({ settings }) {
 function ModelSection({ settings }) {
   const save = useSavePreferences()
   const status = useLlmStatus()
+  const unload = useUnloadModel()
   const { notify } = useToast()
   const assistant = settings.assistant ?? { provider: 'ollama', models: {} }
   const provider = assistant.provider
@@ -40,7 +41,8 @@ function ModelSection({ settings }) {
 
   const s = status.data
   const pill = !s ? null : s.privacy === null ? <Pill>Off</Pill>
-    : s.reachable && !s.error ? <Pill tone="good" dot="var(--status-good)">Ready · {s.model}</Pill>
+    : s.reachable && !s.error ? <Pill tone="good" dot="var(--status-good)" title={s.loaded ? `${s.gpu_percent}% of the model is in GPU memory` : undefined}>
+      Ready · {s.model}{s.loaded ? ` · ${s.gpu_percent}% GPU` : ''}</Pill>
       : <Pill dot="var(--status-warning)">Needs setup</Pill>
 
   return (
@@ -59,6 +61,15 @@ function ModelSection({ settings }) {
       )}
       {provider === 'anthropic' && <ClaudeSection settings={settings} />}
       {s?.error && provider !== 'off' && <p className={`${page.small} ${styles.error}`}>{s.error}</p>}
+      {provider === 'ollama' && s?.gpu_hint && <p className={page.note}>{s.gpu_hint}</p>}
+      {provider === 'ollama' && s?.loaded && (
+        <div className={page.row}>
+          <span className={page.small}>{s.model} is loaded ({(s.size_bytes / 1e9).toFixed(1)} GB). Ollama frees it after {s.keep_alive ?? '10m'} without questions, or when you choose Off.</span>
+          <Button size="small" variant="ghost" icon={MemoryStick} disabled={unload.isPending}
+            onClick={() => unload.mutate(undefined, { onSuccess: () => notify('GPU memory freed. The next question reloads the model.'), onError })}>
+            Free GPU memory now</Button>
+        </div>
+      )}
     </div>
   )
 }

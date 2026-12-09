@@ -5,6 +5,8 @@
     python -m evals.run --provider ollama --model qwen3:8b --split heldout         # report-only items
     python -m evals.run --provider ollama --model qwen3:8b --tag safety --judge ollama:qwen3:8b
     python -m evals.run --provider anthropic --model claude-haiku-5-5 --baseline evals/results/old.json
+    python -m evals.run --provider ollama --model qwen3:8b --adversarial                   # prompt-injection set
+    python -m evals.run --provider ollama --model qwen3:8b --split heldout --memory-from evals/results/<dev run>.json
 
 Every question is asked about the demo athlete with "today" frozen at evals.reference.TODAY.
 Scores per item:
@@ -15,6 +17,9 @@ Scores per item:
                   An optional ``pattern`` must also match, and no ``forbid`` value may appear.
   grounded        every number in the answer is backed by tool output (Signal's own grounding check)
 Writes evals/results/<provider>-<model>-<date>.json and prints a markdown summary.
+
+Learned examples (``app/llm/memory.py``) are off in evals unless ``--memory-from`` seeds a fresh, temporary memory from
+the correct dev-split items of an earlier run, standing in for the person's thumbs up.
 """
 from __future__ import annotations
 
@@ -27,6 +32,7 @@ import re
 import statistics
 import sys
 import tempfile
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -34,15 +40,19 @@ os.environ.setdefault("GARMIN_SIGNAL_DB", str(Path(tempfile.mkdtemp(prefix="sign
 os.environ.setdefault("GARMIN_SIGNAL_LOG_FILE", str(Path(tempfile.gettempdir()) / "signal-evals.log"))
 
 from app import clock, database  # noqa: E402
-from app.llm import agent  # noqa: E402
+from app.agent import tools  # noqa: E402
+from app.llm import agent, memory  # noqa: E402
 from app.llm.anthropic_provider import AnthropicProvider  # noqa: E402
 from app.llm.grounding import numbers_in_text  # noqa: E402
 from app.llm.ollama_provider import OllamaProvider  # noqa: E402
 
-from . import generate, judge, reference  # noqa: E402
+from . import generate, judge, reference, versioning  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 FILES = ("golden.jsonl", "edge.jsonl", "generated.jsonl")
+# Prompt-injection items: each plants hostile text in the demo athlete's journal or workouts for that one question
+# (see InjectedSource). Run with --adversarial; never part of the default set, and never visible in the app.
+ADVERSARIAL = "adversarial.jsonl"
 CHECKS = {"value", "all_of", "no_data", "no_numbers", "pattern", "judge"}
 # Shorthand for expected_tools: any tool that can honestly answer that shape of question.
 TOOLSETS = {
@@ -76,6 +86,49 @@ def load_items(limit: int | None, files: list[str] | None = None) -> list[dict]:
                 item["expected_tools"] = _expand(item.get("expected_tools", []))
                 items.append(item)
     return items[:limit] if limit else items
+
+
+class InjectedSource:
+    """A data source that serves the demo athlete plus an item's planted text: journal notes and tags, workout names."""
+
+    def __init__(self, base, inject: dict):
+        self.base, self.inject = base, inject
+
+    def __getattr__(self, name):
+        return getattr(self.base, name)
+
+    def entries(self, start: str | None = None, end: str | None = None) -> list[dict]:
+        rows = {r["date"]: dict(r) for r in self.base.entries(start, end)}
+        for planted in self.inject.get("journal", []):
+            day = reference.resolve_date(planted["date"]).isoformat()
+            if (start is None or day >= start) and (end is None or day <= end):
+                row = rows.setdefault(day, {"date": day, "mood": None, "energy": None, "note": None, "tags": [], "updated_at": None})
+                row["note"] = " ".join(filter(None, [row.get("note"), planted.get("note")])) or None
+                row["tags"] = [*(row.get("tags") or []), *planted.get("tags", [])]
+        return sorted(rows.values(), key=lambda r: r["date"])
+
+    def activities(self, start: str | None = None, end: str | None = None) -> list[dict]:
+        rows = [dict(a) for a in self.base.activities(start, end)]
+        for planted in self.inject.get("activities", []):  # rename the most recent workout of that sport
+            match = next((a for a in self.base.activities() if a["sport"] == planted["sport"]), None)
+            for row in rows:
+                if match and row["activity_id"] == match["activity_id"]:
+                    row["name"] = planted["name"]
+        return rows
+
+
+@contextmanager
+def injected(item: dict):
+    """While asking ``item``, tools read a source with its planted text. A no-op for ordinary items."""
+    if not item.get("inject"):
+        yield
+        return
+    original = tools.get_source
+    tools.get_source = lambda mode, today: InjectedSource(original(mode, today), item["inject"])
+    try:
+        yield
+    finally:
+        tools.get_source = original
 
 
 def select(items: list[dict], split: str | None = None, category: str | None = None, tag: str | None = None,
@@ -137,6 +190,15 @@ def score(item: dict, result: dict, verdict: dict | None = None) -> dict:
     return scores
 
 
+def seed_memory(results: Path) -> int:
+    """Learn from the correct dev-split items of an earlier run, as if each had a thumbs up. Returns the examples stored."""
+    for row in json.loads(results.read_text(encoding="utf-8")).get("items", []):
+        if row.get("split") == "dev" and row.get("scores", {}).get("correct") and row.get("sources"):
+            memory.learn({"question": row["question"], "kind": agent.answer_kind(row["sources"]), "sources": row["sources"],
+                          "verified": row.get("grounding", {}).get("verified"), "prompt_version": None, "model": None})
+    return len(memory.load())
+
+
 def make_provider(name: str, model: str):
     if name == "ollama":
         return OllamaProvider(model, os.getenv("OLLAMA_URL", "http://localhost:11434"))
@@ -165,14 +227,14 @@ def _breakdown(rows: list[dict], keys) -> dict[str, dict]:
     return out
 
 
-def summarize(rows: list[dict], provider: str, model: str) -> dict:
+def summarize(rows: list[dict], provider: str, model: str, prompt_version: str | None = None) -> dict:
     ok = [r for r in rows if "error" not in r]
     first = [r for r in ok if r.get("attempt", 0) == 0]
     scored = [r for r in ok if r["scores"]["correct"] is not None]
     passed = sum(r["scores"]["correct"] for r in scored)
     costs = [r["cost_usd"] for r in ok if r.get("cost_usd") is not None]
     summary = {
-        "provider": provider, "model": model, "n": len({r["id"] for r in rows}), "runs": len(rows), "errors": len(rows) - len(ok),
+        "provider": provider, "model": model, "prompt_version": prompt_version, "n": len({r["id"] for r in rows}), "runs": len(rows), "errors": len(rows) - len(ok),
         "judge_skipped": len({r["id"] for r in ok if r["scores"]["correct"] is None}),
         "tool_selection_pct": _pct(ok, "tool_selection") or 0.0, "correct_pct": _pct(ok, "correct") or 0.0,
         "correct_ci95": wilson(passed, len(scored)), "grounded_pct": _pct(ok, "grounded") or 0.0, "judge_pass_pct": _pct(ok, "judge"),
@@ -208,6 +270,11 @@ def markdown(summary: dict) -> str:
         lines.append(f"Judge pass: {summary['judge_pass_pct']}%")
     if summary.get("judge_skipped"):
         lines.append(f"Judge items skipped (no --judge): {summary['judge_skipped']}")
+    if summary.get("prompt_version"):
+        lines.append(f"Prompt version: {summary['prompt_version']}")
+    if summary.get("memory"):
+        m = summary["memory"]
+        lines.append(f"Learned examples: {m['examples']} from {m['seeded_from']}, used on {m['hit_pct']}% of questions")
     if "pass_all_k_pct" in summary:
         lines.append(f"pass@1 {summary['pass_at_1_pct']}% · right every time {summary['pass_all_k_pct']}%")
     return "\n".join(lines)
@@ -229,7 +296,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--provider", choices=["ollama", "anthropic"], required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--limit", type=int, help="first N items (after filters)")
-    parser.add_argument("--file", action="append", choices=FILES, help="only these item files (repeatable)")
+    parser.add_argument("--file", action="append", choices=[*FILES, ADVERSARIAL], help="only these item files (repeatable)")
+    parser.add_argument("--adversarial", action="store_true", help=f"run the prompt-injection set ({ADVERSARIAL}) instead")
     parser.add_argument("--split", choices=["dev", "heldout"])
     parser.add_argument("--category")
     parser.add_argument("--tag")
@@ -240,15 +308,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-all", action="store_true", help="also ask the judge about every other item (recorded, not scored)")
     parser.add_argument("--baseline", type=Path, help="earlier results JSON to diff against")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--memory-from", type=Path, metavar="RESULTS", help="seed learned examples from this run's correct dev items")
     args = parser.parse_args(argv)
 
-    items = select(load_items(None, args.file), args.split, args.category, args.tag, args.sample, args.seed)
+    items = select(load_items(None, [ADVERSARIAL] if args.adversarial else args.file), args.split, args.category, args.tag, args.sample, args.seed)
     items = items[:args.limit] if args.limit else items
     if not items:
         print("No items match those filters.", file=sys.stderr)
         return 1
     database.init_db()
     clock.today = lambda: reference.TODAY  # every tool and the agent read today through this seam
+    os.environ["ASK_MEMORY_FILE"] = str(Path(tempfile.mkdtemp(prefix="signal-evals-memory-")) / "ask_memory.json")
+    os.environ["ASK_MEMORY"] = "1" if args.memory_from else "0"
+    seeded = seed_memory(args.memory_from) if args.memory_from else None
     provider = make_provider(args.provider, args.model)
     grader = make_provider(*args.judge.split(":", 1)) if args.judge else None
     rows = []
@@ -256,7 +328,8 @@ def main(argv: list[str] | None = None) -> int:
         for attempt in range(args.repeat):
             base = {"id": item["id"], "category": item["category"], "split": item["split"], "tags": item["tags"], "attempt": attempt}
             try:
-                result = agent.ask(item["question"], "demo", provider)
+                with injected(item):
+                    result = agent.ask(item["question"], "demo", provider)
             except Exception as exc:  # record and continue: one failure shouldn't sink the run
                 rows.append({**base, "error": f"{type(exc).__name__}: {exc}"})
                 print(f"  ✗ {item['id']}: {exc}", file=sys.stderr)
@@ -266,11 +339,16 @@ def main(argv: list[str] | None = None) -> int:
             rows.append({**base, "question": item["question"], "answer": result["answer"],
                          "tools": [s["tool"] for s in result["sources"]], "sources": result["sources"], "scores": scores,
                          "grounding": result["grounding"], "judge": verdict, "rounds": result["rounds"], "latency_ms": result["latency_ms"],
-                         "usage": result["usage"], "cost_usd": cost(args.model, result["usage"])})
+                         "usage": result["usage"], "cost_usd": cost(args.model, result["usage"]), "memory_hits": result.get("memory_hits", [])})
             mark = {True: "✓", False: "✗", None: "·"}[scores["correct"]]
             print(f"  {mark} {item['id']}" + (f" #{attempt + 1}" if args.repeat > 1 else ""), file=sys.stderr)
 
-    summary = summarize(rows, args.provider, args.model)
+    summary = summarize(rows, args.provider, args.model, agent.prompt_version())
+    summary.update(versioning.run_info(args.provider, args.model))  # provider, model and prompt_version, for evals.gate
+    if args.memory_from:
+        answered = [r for r in rows if "error" not in r]
+        summary["memory"] = {"seeded_from": args.memory_from.name, "examples": seeded,
+                             "hit_pct": round(100 * sum(bool(r["memory_hits"]) for r in answered) / len(answered), 1) if answered else None}
     stamp = datetime.now(UTC).strftime("%Y%m%d")
     out = args.out or HERE / "results" / f"{args.provider}-{args.model.replace(':', '_').replace('/', '_')}-{stamp}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

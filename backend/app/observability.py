@@ -19,7 +19,7 @@ LOG_FILE = Path(os.getenv(
 LOG_FIELDS = (
     "request_id", "method", "route", "status_code", "duration_ms", "error_type",
     "activities", "daily_records", "stream", "rows", "chunk_from", "chunk_to",
-    "migration", "backup", "payload_keys",
+    "migration", "backup", "payload_keys", "tool", "removed",
 )
 
 

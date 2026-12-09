@@ -1,0 +1,161 @@
+{
+  "date": "2026-12-09",
+  "eval_args": [
+    "--split",
+    "heldout",
+    "--sample",
+    "60",
+    "--seed",
+    "1"
+  ],
+  "models": [
+    {
+      "model": "qwen3:4b",
+      "disk_bytes": 2497293931,
+      "parameter_size": "4.0B",
+      "quantization": "Q4_K_M",
+      "options": {
+        "profile": "small",
+        "num_ctx": 12288,
+        "num_predict": 2000,
+        "timeout_s": 300,
+        "think": true
+      },
+      "warmup": {
+        "load_ms": 2901.2,
+        "prompt_ms": 2432.4,
+        "generate_ms": 0.0,
+        "server_ms": 5352.6
+      },
+      "summary": {
+        "provider": "ollama",
+        "model": "qwen3:4b",
+        "prompt_version": "c67a9356ef18",
+        "n": 60,
+        "runs": 60,
+        "errors": 0,
+        "judge_skipped": 1,
+        "tool_selection_pct": 93.3,
+        "correct_pct": 89.8,
+        "correct_ci95": [
+          79.5,
+          95.3
+        ],
+        "grounded_pct": 98.3,
+        "judge_pass_pct": null,
+        "latency_p50_ms": 25898,
+        "mean_rounds": 0.92,
+        "usd_per_question": null,
+        "by_category": {
+          "aggregate": 92.3,
+          "compare": 71.4,
+          "lookup": 95.2,
+          "tag": 100.0,
+          "unanswerable": 66.7
+        },
+        "by_split": {
+          "heldout": {
+            "n": 59,
+            "correct_pct": 89.8
+          }
+        },
+        "by_tag": {
+          "compare": {
+            "n": 7,
+            "correct_pct": 71.4
+          },
+          "count": {
+            "n": 6,
+            "correct_pct": 100.0
+          },
+          "data-edge": {
+            "n": 2,
+            "correct_pct": 0.0
+          },
+          "dates": {
+            "n": 4,
+            "correct_pct": 50.0
+          },
+          "day": {
+            "n": 16,
+            "correct_pct": 100.0
+          },
+          "false-premise": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "generated": {
+            "n": 45,
+            "correct_pct": 95.6
+          },
+          "journal": {
+            "n": 2,
+            "correct_pct": 100.0
+          },
+          "multi-part": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "phrasing": {
+            "n": 2,
+            "correct_pct": 100.0
+          },
+          "ranking": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "sport": {
+            "n": 1,
+            "correct_pct": 0.0
+          },
+          "stat:max": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "stat:mean": {
+            "n": 9,
+            "correct_pct": 100.0
+          },
+          "stat:min": {
+            "n": 1,
+            "correct_pct": 100.0
+          },
+          "stat:total": {
+            "n": 5,
+            "correct_pct": 100.0
+          },
+          "unanswerable": {
+            "n": 3,
+            "correct_pct": 66.7
+          }
+        }
+      },
+      "latency_p50_ms": 26815,
+      "latency_p95_ms": 52637,
+      "tokens_per_s": 58.8,
+      "prompt_tokens_per_s": 135618,
+      "mean_output_tokens": 1604,
+      "loaded_bytes": 3643539455,
+      "vram_bytes": 3643539455,
+      "gpu_percent": 100,
+      "context_length": 12288,
+      "nvidia": {
+        "gpu": "NVIDIA GeForce RTX 4060",
+        "memory_used_mib": 3630,
+        "memory_total_mib": 8188,
+        "driver": "610.88"
+      },
+      "results_file": "C:\\Users\\user\\AppData\\Local\\Temp\\signal-benchmark-3r9k_ndo\\qwen3_4b.json"
+    }
+  ],
+  "host": {
+    "platform": "Windows 11",
+    "ollama_version": "0.40.21",
+    "nvidia": {
+      "gpu": "NVIDIA GeForce RTX 4060",
+      "memory_used_mib": 34,
+      "memory_total_mib": 8188,
+      "driver": "610.88"
+    }
+  }
+}

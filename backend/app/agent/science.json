@@ -1,0 +1,194 @@
+[
+  {
+    "id": "sleep-duration-adults",
+    "topic": "How much sleep adults need",
+    "keywords": ["sleep", "duration", "hours", "enough", "need", "recommended", "short"],
+    "claim": "Adults should regularly sleep 7 hours or more per night; less than 7 hours is linked with poorer health, and more than 9 hours may help young adults, people recovering from sleep debt or illness.",
+    "evidence": "expert consensus",
+    "source": {"citation": "Watson NF et al. Recommended Amount of Sleep for a Healthy Adult: A Joint Consensus Statement of the AASM and SRS. Sleep, 2015;38(6):843-844.", "doi": "10.5665/sleep.4716"}
+  },
+  {
+    "id": "sleep-loss-performance",
+    "topic": "Sleep loss and athletic performance",
+    "keywords": ["sleep", "loss", "deprivation", "performance", "training", "athlete", "recovery", "endurance"],
+    "claim": "Sleep loss tends to impair endurance performance, perceived effort, mood and cognition more than it impairs maximal strength or short sprints; effects are larger with total than partial sleep loss.",
+    "evidence": "narrative review",
+    "source": {"citation": "Fullagar HH et al. Sleep and athletic performance: the effects of sleep loss on exercise performance, and physiological and cognitive responses to exercise. Sports Medicine, 2015;45(2):161-186.", "doi": "10.1007/s40279-014-0260-0"}
+  },
+  {
+    "id": "sleep-extension",
+    "topic": "Sleeping more to perform better",
+    "keywords": ["sleep", "extension", "more", "performance", "athlete", "sprint", "nap"],
+    "claim": "In 11 college basketball players who aimed for 10 hours in bed per night for 5 to 7 weeks, sprint times and shooting accuracy improved. It was a small study without a control group.",
+    "evidence": "small uncontrolled intervention",
+    "source": {"citation": "Mah CD et al. The effects of sleep extension on the athletic performance of collegiate basketball players. Sleep, 2011;34(7):943-950.", "doi": "10.5665/SLEEP.1132"}
+  },
+  {
+    "id": "sleep-regularity",
+    "topic": "Regular sleep timing",
+    "keywords": ["sleep", "regularity", "consistent", "bedtime", "wake", "schedule", "timing", "irregular", "social", "jetlag"],
+    "claim": "In about 61,000 UK Biobank adults, more regular sleep-wake timing predicted lower mortality more strongly than sleep duration did. This is an observational association.",
+    "evidence": "large prospective cohort (observational)",
+    "source": {"citation": "Windred DP et al. Sleep regularity is a stronger predictor of mortality risk than sleep duration: a prospective cohort study. Sleep, 2024;47(1):zsad253.", "doi": "10.1093/sleep/zsad253"}
+  },
+  {
+    "id": "wearable-sleep-stages",
+    "topic": "How accurate watch sleep stages are",
+    "keywords": ["sleep", "stages", "deep", "rem", "light", "accuracy", "accurate", "wearable", "watch", "polysomnography", "tracker"],
+    "claim": "Compared with lab polysomnography, consumer sleep trackers were reasonably good at telling sleep from wake, but less accurate at classifying sleep stages such as deep and REM. Treat nightly stage minutes as estimates and trends as more useful than single nights.",
+    "evidence": "validation study",
+    "source": {"citation": "Chinoy ED et al. Performance of seven consumer sleep-tracking devices compared with polysomnography. Sleep, 2021;44(5):zsaa291.", "doi": "10.1093/sleep/zsaa291"}
+  },
+  {
+    "id": "alcohol-sleep",
+    "topic": "Alcohol and sleep",
+    "keywords": ["alcohol", "drink", "drinking", "beer", "wine", "sleep", "rem", "deep"],
+    "claim": "Alcohol shortens the time to fall asleep and adds deep sleep early in the night, but disrupts the second half of the night and reduces REM sleep, more so at higher doses.",
+    "evidence": "systematic review",
+    "source": {"citation": "Ebrahim IO, Shapiro CM, Williams AJ, Fenwick PB. Alcohol and sleep I: effects on normal sleep. Alcoholism: Clinical and Experimental Research, 2013;37(4):539-549.", "doi": "10.1111/acer.12006"}
+  },
+  {
+    "id": "alcohol-hrv",
+    "topic": "Alcohol and overnight HRV",
+    "keywords": ["alcohol", "drink", "drinking", "hrv", "heart", "rate", "variability", "recovery", "resting", "stress"],
+    "claim": "In about 4,000 Finnish employees measured in daily life, alcohol lowered HRV and raised heart rate during the first hours of sleep in a dose-dependent way, even at low doses.",
+    "evidence": "large observational study",
+    "source": {"citation": "Pietila J et al. Acute effect of alcohol intake on cardiovascular autonomic regulation during the first hours of sleep in a large real-world sample of Finnish employees: observational study. JMIR Mental Health, 2018;5(1):e23.", "doi": "10.2196/mental.9519"}
+  },
+  {
+    "id": "caffeine-sleep",
+    "topic": "Caffeine timing and sleep",
+    "keywords": ["caffeine", "coffee", "espresso", "tea", "energy", "drink", "afternoon", "sleep", "bedtime"],
+    "claim": "A 400 mg dose of caffeine taken even 6 hours before bed reduced total sleep time by more than 1 hour compared with placebo, in a small randomized trial of 12 sleepers.",
+    "evidence": "small randomized crossover trial",
+    "source": {"citation": "Drake C et al. Caffeine effects on sleep taken 0, 3, or 6 hours before going to bed. Journal of Clinical Sleep Medicine, 2013;9(11):1195-1200.", "doi": "10.5664/jcsm.3170"}
+  },
+  {
+    "id": "evening-exercise-sleep",
+    "topic": "Evening exercise and sleep",
+    "keywords": ["evening", "night", "late", "exercise", "workout", "training", "sleep", "bedtime", "vigorous"],
+    "claim": "Across 23 studies, evening exercise did not impair sleep in healthy adults; the exception was vigorous exercise ending less than 1 hour before bedtime, which could delay sleep onset.",
+    "evidence": "systematic review and meta-analysis",
+    "source": {"citation": "Stutz J, Eiholzer R, Spengler CM. Effects of evening exercise on sleep in healthy participants: a systematic review and meta-analysis. Sports Medicine, 2019;49(2):269-287.", "doi": "10.1007/s40279-018-1015-0"}
+  },
+  {
+    "id": "hrv-normal-values",
+    "topic": "Typical HRV values",
+    "keywords": ["hrv", "normal", "low", "high", "typical", "average", "range", "rmssd", "heart", "rate", "variability", "good", "bad"],
+    "claim": "In short resting recordings from healthy adults, RMSSD averaged about 42 ms with a typical range of 19 to 75 ms. HRV varies a lot between people and falls with age, and Garmin's overnight HRV is measured differently from these 5-minute lab readings, so compare yourself with your own baseline rather than with other people.",
+    "evidence": "systematic review",
+    "source": {"citation": "Nunan D, Sandercock GR, Brodie DA. A quantitative systematic review of normal values for short-term heart rate variability in healthy adults. Pacing and Clinical Electrophysiology, 2010;33(11):1407-1417.", "doi": "10.1111/j.1540-8159.2010.02841.x"}
+  },
+  {
+    "id": "hrv-monitoring",
+    "topic": "Reading HRV trends in training",
+    "keywords": ["hrv", "trend", "baseline", "rolling", "average", "weekly", "monitoring", "training", "adaptation", "fatigue", "drop", "low", "recovery"],
+    "claim": "Single-day HRV is noisy; a rolling 7-day average compared with the person's own normal range is more informative. A sustained drop below one's normal range can signal accumulated fatigue, while a stable or rising trend usually goes with positive adaptation.",
+    "evidence": "narrative review",
+    "source": {"citation": "Plews DJ, Laursen PB, Stanley J, Kilding AE, Buchheit M. Training adaptation and heart rate variability in elite endurance athletes: opening the door to effective monitoring. Sports Medicine, 2013;43(9):773-781.", "doi": "10.1007/s40279-013-0071-8"}
+  },
+  {
+    "id": "hrv-guided-training",
+    "topic": "HRV-guided training",
+    "keywords": ["hrv", "guided", "readiness", "train", "hard", "easy", "today", "decide", "skip", "intensity"],
+    "claim": "Runners who did hard sessions only when their morning HRV had not dropped improved VO2 max and maximal running speed at least as much as runners following a fixed plan, in a small randomized trial of 26 men.",
+    "evidence": "small randomized trial",
+    "source": {"citation": "Kiviniemi AM et al. Endurance training guided individually by daily heart rate variability measurements. European Journal of Applied Physiology, 2007;101(6):743-751.", "doi": "10.1007/s00421-007-0552-2"}
+  },
+  {
+    "id": "overtraining",
+    "topic": "Overreaching and overtraining",
+    "keywords": ["overtraining", "overreaching", "fatigue", "tired", "burnout", "resting", "heart", "rate", "elevated", "performance", "drop", "stale"],
+    "claim": "No single marker (resting heart rate, HRV or a blood test) diagnoses overtraining; the defining sign is a drop in performance that persists despite rest, usually with mood changes and fatigue. Short-term overreaching that recovers within days to weeks is a normal part of training.",
+    "evidence": "expert consensus",
+    "source": {"citation": "Meeusen R et al. Prevention, diagnosis, and treatment of the overtraining syndrome: joint consensus statement of the ECSS and ACSM. Medicine & Science in Sports & Exercise, 2013;45(1):186-205.", "doi": "10.1249/MSS.0b013e318279a10a"}
+  },
+  {
+    "id": "acwr",
+    "topic": "Acute:chronic workload ratio",
+    "keywords": ["acwr", "acute", "chronic", "ratio", "load", "training", "injury", "spike", "ramp", "increase"],
+    "claim": "Gabbett proposed an acute:chronic workload ratio of about 0.8 to 1.3 as a lower-injury-risk zone and ratios above 1.5 as a danger zone, mainly from team-sport data. Later work criticised the ratio's statistics, so treat it as a rough flag for sudden load spikes, not a precise injury predictor.",
+    "evidence": "observational data, contested",
+    "source": {"citation": "Gabbett TJ. The training-injury prevention paradox: should athletes be training smarter and harder? British Journal of Sports Medicine, 2016;50(5):273-280.", "doi": "10.1136/bjsports-2015-095788"}
+  },
+  {
+    "id": "acwr-critique",
+    "topic": "Limits of the acute:chronic workload ratio",
+    "keywords": ["acwr", "acute", "chronic", "ratio", "criticism", "limitations", "injury", "load"],
+    "claim": "The acute:chronic workload ratio has conceptual and statistical problems (for example the acute week is part of the chronic window, and ratios behave oddly at low loads), so its link with injury may be partly an artefact.",
+    "evidence": "methodological critique",
+    "source": {"citation": "Impellizzeri FM et al. Acute:chronic workload ratio: conceptual issues and fundamental pitfalls. International Journal of Sports Physiology and Performance, 2020;15(6):907-913.", "doi": "10.1123/ijspp.2019-0864"}
+  },
+  {
+    "id": "monotony-strain",
+    "topic": "Training monotony and strain",
+    "keywords": ["monotony", "strain", "variety", "load", "weekly", "illness", "sick", "hard", "easy", "days"],
+    "claim": "Foster defined training monotony as the week's mean daily load divided by its standard deviation, and strain as weekly load times monotony. Weeks with high strain and monotony above about 2 coincided with more illness in athletes, which supports mixing hard and easy days.",
+    "evidence": "observational study",
+    "source": {"citation": "Foster C. Monitoring training in athletes with reference to overtraining syndrome. Medicine & Science in Sports & Exercise, 1998;30(7):1164-1168.", "doi": "10.1097/00005768-199807000-00023"}
+  },
+  {
+    "id": "intensity-distribution",
+    "topic": "Easy versus hard training (80/20)",
+    "keywords": ["polarized", "polarised", "easy", "hard", "zone", "zones", "intensity", "distribution", "80", "aerobic", "base", "threshold"],
+    "claim": "Successful endurance athletes typically do about 80% of their sessions at low intensity (below the first lactate or ventilatory threshold) and about 20% at high intensity.",
+    "evidence": "narrative review of elite athletes",
+    "source": {"citation": "Seiler S. What is best practice for training intensity and duration distribution in endurance athletes? International Journal of Sports Physiology and Performance, 2010;5(3):276-291.", "doi": "10.1123/ijspp.5.3.276"}
+  },
+  {
+    "id": "taper",
+    "topic": "Tapering before a race",
+    "keywords": ["taper", "tapering", "race", "before", "marathon", "event", "rest", "peak", "volume"],
+    "claim": "A meta-analysis found the best taper lasted about 2 weeks, cut training volume by 41 to 60% while keeping intensity and frequency, and reduced volume progressively.",
+    "evidence": "meta-analysis",
+    "source": {"citation": "Bosquet L et al. Effects of tapering on performance: a meta-analysis. Medicine & Science in Sports & Exercise, 2007;39(8):1358-1365.", "doi": "10.1249/mss.0b013e31806010e0"}
+  },
+  {
+    "id": "vo2max-mortality",
+    "topic": "VO2 max and long-term health",
+    "keywords": ["vo2", "vo2max", "max", "fitness", "cardiorespiratory", "longevity", "mortality", "health", "lifespan"],
+    "claim": "In 122,007 adults who did treadmill tests, higher cardiorespiratory fitness was linked with lower all-cause mortality with no upper limit of benefit; low fitness carried a risk comparable to or larger than smoking or diabetes. This is an observational association.",
+    "evidence": "large retrospective cohort (observational)",
+    "source": {"citation": "Mandsager K et al. Association of cardiorespiratory fitness with long-term mortality among adults undergoing exercise treadmill testing. JAMA Network Open, 2018;1(6):e183605.", "doi": "10.1001/jamanetworkopen.2018.3605"}
+  },
+  {
+    "id": "activity-guidelines",
+    "topic": "How much exercise is recommended",
+    "keywords": ["intensity", "minutes", "guidelines", "who", "recommended", "exercise", "weekly", "moderate", "vigorous", "enough", "activity", "strength"],
+    "claim": "WHO recommends adults do 150 to 300 minutes of moderate or 75 to 150 minutes of vigorous aerobic activity per week (or an equivalent mix), plus muscle-strengthening on 2 or more days. Garmin's intensity minutes count vigorous minutes double to match this rule.",
+    "evidence": "international guideline",
+    "source": {"citation": "Bull FC et al. World Health Organization 2020 guidelines on physical activity and sedentary behaviour. British Journal of Sports Medicine, 2020;54(24):1451-1462.", "doi": "10.1136/bjsports-2020-102955"}
+  },
+  {
+    "id": "steps-mortality",
+    "topic": "How many steps a day",
+    "keywords": ["steps", "step", "daily", "10000", "walking", "enough", "goal", "mortality", "health"],
+    "claim": "Pooling 15 cohorts, more daily steps went with lower mortality, with the benefit levelling off at about 6,000 to 8,000 steps a day for adults aged 60 and over and about 8,000 to 10,000 for younger adults. 10,000 is not a magic number.",
+    "evidence": "meta-analysis of cohort studies (observational)",
+    "source": {"citation": "Paluch AE et al. Daily steps and all-cause mortality: a meta-analysis of 15 international cohorts. The Lancet Public Health, 2022;7(3):e219-e228.", "doi": "10.1016/S2468-2667(21)00302-9"}
+  },
+  {
+    "id": "heat-running",
+    "topic": "Heat and running performance",
+    "keywords": ["heat", "hot", "temperature", "weather", "humidity", "dew", "point", "running", "pace", "slower", "marathon", "summer"],
+    "claim": "Marathon times slowed progressively as weather warmed above roughly 5 to 10 C wet-bulb globe temperature, and slower runners were affected more than the fastest.",
+    "evidence": "observational analysis of race results",
+    "source": {"citation": "Ely MR et al. Impact of weather on marathon-running performance. Medicine & Science in Sports & Exercise, 2007;39(3):487-493.", "doi": "10.1249/mss.0b013e31802d3aba"}
+  },
+  {
+    "id": "heat-acclimation",
+    "topic": "Getting used to the heat",
+    "keywords": ["heat", "acclimation", "acclimatization", "acclimatisation", "adapt", "hot", "summer", "training", "sweat"],
+    "claim": "Most heat-acclimation benefits (lower heart rate and core temperature, more sweating, larger plasma volume) develop within about 5 to 14 days of repeated exercise in the heat, and fade over a few weeks without exposure.",
+    "evidence": "narrative review",
+    "source": {"citation": "Periard JD, Racinais S, Sawka MN. Adaptations and mechanisms of human heat acclimation: applications for competitive athletes and sports. Scandinavian Journal of Medicine & Science in Sports, 2015;25(Suppl 1):20-38.", "doi": "10.1111/sms.12408"}
+  },
+  {
+    "id": "garmin-stress-body-battery",
+    "topic": "What Stress and Body Battery are",
+    "keywords": ["stress", "body", "battery", "energy", "firstbeat", "score", "how", "calculated", "accurate", "what"],
+    "claim": "Garmin's Stress level and Body Battery are proprietary estimates (from Firstbeat Analytics) derived mainly from heart rate and HRV, combined with sleep and activity. They have little independent peer-reviewed validation, so treat them as relative, personal trends rather than clinical measures.",
+    "evidence": "vendor method, not independently validated",
+    "source": {"citation": "Firstbeat Analytics. Stress and recovery analysis method based on 24-hour heart rate variability (white paper).", "doi": null}
+  }
+]

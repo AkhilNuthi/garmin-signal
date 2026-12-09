@@ -51,14 +51,15 @@ def _preference(name: str) -> Any:
 # --- Garmin key ------------------------------------------------------------------------------
 
 def garmin_api_key() -> str:
-    return config.garmin_api_key() or _secret(GARMIN_KEY)
+    """The key entered in the app wins over GARMIN_PERSONAL_API_KEY, so it can always be fixed from Settings."""
+    return _secret(GARMIN_KEY) or config.garmin_api_key()
 
 
 def garmin_key_source() -> str | None:
-    """"env" when set by GARMIN_PERSONAL_API_KEY, "app" when entered in the app, else None."""
-    if config.garmin_api_key():
-        return "env"
-    return "app" if _secret(GARMIN_KEY) else None
+    """"app" when entered in the app, "env" when only GARMIN_PERSONAL_API_KEY is set, else None."""
+    if _secret(GARMIN_KEY):
+        return "app"
+    return "env" if config.garmin_api_key() else None
 
 
 def save_garmin_api_key(db: sqlite3.Connection, value: str) -> None:
@@ -220,6 +221,18 @@ def ollama_url() -> str:
     return (os.getenv("OLLAMA_URL", "").strip() or "http://127.0.0.1:11434").rstrip("/")
 
 
+DEFAULT_ASK_MEMORY = False  # see "Learning from feedback" in docs/AI_ARCHITECTURE.md for the eval behind this
+
+
+def ask_memory_enabled() -> bool:
+    """Whether Ask reuses lookups from answers you rated up. ASK_MEMORY in the environment wins over the setting."""
+    env = os.getenv("ASK_MEMORY", "").strip().lower()
+    if env:
+        return env in ("1", "true", "yes", "on")
+    saved = _preference("ask_memory_enabled")
+    return saved if isinstance(saved, bool) else DEFAULT_ASK_MEMORY
+
+
 def weather_enabled() -> bool:
     return _preference("weather_enabled") is True
 
@@ -250,5 +263,5 @@ def check_updates() -> bool:
 
 def locked() -> dict[str, bool]:
     """Which settings the environment fixes (the app shows them read-only)."""
-    return {"garmin_key": bool(config.garmin_api_key()), "sync_daily_at": bool(config.sync_daily_at_env()),
+    return {"garmin_key": False, "sync_daily_at": bool(config.sync_daily_at_env()),
             "timezone": bool(config.app_timezone()), "check_updates": bool(config.update_check_env())}

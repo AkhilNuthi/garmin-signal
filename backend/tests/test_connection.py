@@ -44,11 +44,13 @@ def test_disconnect_forgets_the_key(client, monkeypatch):
     assert client.delete("/api/connection").json()["key_source"] is None
 
 
-def test_environment_key_wins_and_locks_the_setting(client, monkeypatch):
+def test_app_key_overrides_the_environment_key(client, monkeypatch):
     monkeypatch.setenv("GARMIN_PERSONAL_API_KEY", "from-env")
     data = client.get("/api/settings").json()
-    assert data["key_source"] == "env" and data["locked"]["garmin_key"] is True
-    assert client.put("/api/connection", json={"api_key": "abcdefgh"}).status_code == 409
+    assert data["key_source"] == "env" and data["locked"]["garmin_key"] is False
+    use(monkeypatch, FakeClient())
+    assert client.put("/api/connection", json={"api_key": "abcdefgh"}).json()["key_source"] == "app"
+    assert client.delete("/api/connection").json()["key_source"] == "env"
 
 
 def test_sync_time_and_timezone_are_validated_and_saved(client, monkeypatch):

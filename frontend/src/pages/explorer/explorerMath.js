@@ -1,4 +1,5 @@
 // Pure helpers for the Explorer map: tile geometry and GeoJSON builders (no MapLibre here).
+import { addDays, daysBetween } from '../../lib/dates.js'
 
 /** [west, south, east, north] in degrees for a Web Mercator tile. */
 export function tileBounds(x, y, z) {
@@ -30,6 +31,15 @@ export function squareGeoJSON(square, z) {
 export function gapGeoJSON(gap, z) {
   if (!gap) return collection([])
   return collection(gap.missing.map(([x, y]) => feature({ type: 'Polygon', coordinates: [blockRing(x, y, z)] })))
+}
+
+/** Next-square tiles (`kind: 'square'`) and the nearest new tiles (`kind: 'near'`) as tile polygons. */
+export function targetsGeoJSON(targets, z) {
+  if (!targets) return collection([])
+  const seen = new Set()
+  return collection([...targets.square.map(t => ({ ...t, kind: 'square' })), ...targets.nearest.map(t => ({ ...t, kind: 'near' }))]
+    .filter(t => !seen.has(`${t.x},${t.y}`) && seen.add(`${t.x},${t.y}`))
+    .map(t => feature({ type: 'Polygon', coordinates: [blockRing(t.x, t.y, z)] }, { kind: t.kind })))
 }
 
 /** Heatmap or track lines ([lon, lat] arrays) as one MultiLineString feature per entry. */
@@ -76,4 +86,61 @@ export function etaLabel(days) {
   if (days < 14) return `≈ ${days} day${days === 1 ? '' : 's'}`
   if (days < 120) return `≈ ${Math.round(days / 7)} weeks`
   return `≈ ${Math.round(days / 30)} months`
+}
+
+/** Largest fully visited N×N block of tiles ({x, y} objects): { size, x, y } with x, y the top-left tile. Mirrors tiles.max_square. */
+export function maxSquare(tiles) {
+  const side = new Map()
+  let best = { size: 0, x: 0, y: 0 }
+  for (const { x, y } of [...tiles].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const s = 1 + Math.min(side.get(`${x - 1},${y}`) ?? 0, side.get(`${x},${y - 1}`) ?? 0, side.get(`${x - 1},${y - 1}`) ?? 0)
+    side.set(`${x},${y}`, s)
+    if (s > best.size) best = { size: s, x: x - s + 1, y: y - s + 1 }
+  }
+  return best
+}
+
+/**
+ * The map as it stood at the end of `cutoff` (ISO date): tiles first visited by then, freshly unlocked ones
+ * (the last `glowDays`) flagged `new`, the max square of what is shown, and the honest running count
+ * (including tiles hidden by privacy zones, of which only first-visit dates are known).
+ */
+export function replayAt(tiles, hiddenDates, lines, cutoff, glowDays = 14) {
+  const glowFrom = addDays(cutoff, -glowDays)
+  const shown = tiles.filter(t => t.first_date <= cutoff).map(t => ({ ...t, cluster: false, new: t.first_date > glowFrom }))
+  const square = maxSquare(shown)
+  return {
+    tiles: shown,
+    count: shown.length + hiddenDates.filter(d => d <= cutoff).length,
+    square: square.size ? square : null,
+    lines: lines.filter(l => !l.date || l.date <= cutoff),
+  }
+}
+
+/** First and last first-visit date, and the number of days between them (the scrubber range). */
+export function replaySpan(tiles, hiddenDates = []) {
+  const dates = [...tiles.map(t => t.first_date), ...hiddenDates].sort()
+  if (!dates.length) return null
+  return { start: dates[0], end: dates.at(-1), days: daysBetween(dates[0], dates.at(-1)) }
+}
+
+/** { since, until } for a year ('2026') and optional month (1–12), or null for all time. */
+export function periodRange(year, month) {
+  if (!year || year === 'all') return null
+  if (!month || month === 'all') return { since: `${year}-01-01`, until: `${year}-12-31` }
+  const mm = String(month).padStart(2, '0')
+  const last = new Date(Number(year), Number(month), 0).getDate()
+  return { since: `${year}-${mm}-01`, until: `${year}-${mm}-${last}` }
+}
+
+/** Years (newest first) and, per year, the months (1–12) that have a route, from heatmap lines' dates. */
+export function routePeriods(lines) {
+  const byYear = new Map()
+  for (const { date } of lines) {
+    if (!date) continue
+    const [y, m] = [date.slice(0, 4), Number(date.slice(5, 7))]
+    if (!byYear.has(y)) byYear.set(y, new Set())
+    byYear.get(y).add(m)
+  }
+  return [...byYear.keys()].sort().reverse().map(year => ({ year, months: [...byYear.get(year)].sort((a, b) => a - b) }))
 }

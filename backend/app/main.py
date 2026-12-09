@@ -17,6 +17,7 @@ from starlette.types import Scope
 from . import auth, config, mcp_server, scheduler, settings_store
 from .api import ROUTERS
 from .database import init_db
+from .llm.warmup import warm_up_in_background
 from .observability import configure_logging, logger
 
 configure_logging()
@@ -47,6 +48,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     except OSError as exc:
         logger.warning("could not write the ML token file", extra={"error_type": type(exc).__name__})
     task = scheduler.start()
+    warm_up_in_background()
     async with AsyncExitStack() as stack:
         for mount in MCP_MOUNTS.values():
             await stack.enter_async_context(mount.running())

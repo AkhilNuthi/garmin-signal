@@ -1,5 +1,6 @@
 from app import database, repository, settings_store
 from app.services import explorer, tracks
+from app.services import tiles as T
 from tests.test_auth import enable, stranger
 from tests.test_tracks import seed
 
@@ -24,7 +25,19 @@ def test_demo_explorer_is_deterministic_and_complete(client):
     assert len(tiles["tiles"]) == first["totals"]["tiles"] and tiles["max_square"]["size"] == first["totals"]["max_square"]
     heat = client.get("/api/explorer/heatmap", params={"sport": "Run"}).json()
     assert heat["lines"] and {line["sport"] for line in heat["lines"]} == {"Run"}
+    assert all(len(line["date"]) == 10 for line in heat["lines"])  # ISO start date, for the replay
     assert client.get("/api/explorer/privacy-zones").json() == []
+
+
+def test_demo_tiles_replay_in_first_visit_order(client):
+    tiles = client.get("/api/explorer/tiles").json()
+    rows = client.get("/api/explorer").json()
+    firsts = sorted(t["first_date"] for t in tiles["tiles"])
+    assert tiles["hidden"] == 0 and tiles["hidden_dates"] == []
+    # Replaying up to the newest first visit reproduces the total; the earliest date unlocks at least one tile.
+    assert len(firsts) == rows["totals"]["tiles"] and firsts[0] < firsts[-1]
+    heat = client.get("/api/explorer/heatmap").json()["lines"]
+    assert min(line["date"] for line in heat) <= firsts[0]
 
 
 def test_demo_cards_carry_route_previews_and_badges(client):
@@ -58,7 +71,7 @@ def test_live_explorer_late_older_track_takes_first_visit(client, frozen_today):
     assert today["explorer_latest"] is None  # the only new ground (Nov 10) is older than 7 days
 
 
-def test_privacy_zone_hides_geometry_not_tiles(client, frozen_today):
+def test_privacy_zone_hides_geometry_and_tiles_but_not_counts(client, frozen_today):
     seed([(1, 10, "running", True)])
     put_track("1", [(47.40 + i * 0.0005, 8.50) for i in range(100)])
     before = client.get("/api/explorer", params={"mode": "live"}).json()["totals"]["tiles"]
@@ -70,6 +83,11 @@ def test_privacy_zone_hides_geometry_not_tiles(client, frozen_today):
     heat = client.get("/api/explorer/heatmap", params={"mode": "live"}).json()["lines"]
     assert all(lat > 47.4044 for line in heat for _, lat in line["coords"])
     assert client.get("/api/explorer", params={"mode": "live"}).json()["totals"]["tiles"] == before
+    shown = client.get("/api/explorer/tiles", params={"mode": "live"}).json()
+    home = tuple(int(v) for v in T.to_tile_f(47.40, 8.50))
+    assert shown["hidden"] >= 1 and len(shown["tiles"]) + shown["hidden"] == before
+    assert shown["hidden_dates"] == ["2026-11-10"] * shown["hidden"]
+    assert home not in {(t["x"], t["y"]) for t in shown["tiles"]}
     zone_id = created.json()["zone_id"]
     assert client.delete(f"/api/explorer/privacy-zones/{zone_id}").status_code == 204
     assert client.delete(f"/api/explorer/privacy-zones/{zone_id}").status_code == 404
@@ -94,3 +112,72 @@ def test_ml_export_has_explorer_counts_and_no_geometry(client, frozen_today):
     assert client.get("/api/today", params={"mode": "live"}).json()["explorer_latest"]["activity_id"] == "2"
     enable(client)
     assert stranger().get("/api/explorer/tiles", headers=auth, params={"mode": "live"}).status_code == 401
+
+
+def test_tile_in_zone_uses_the_nearest_point_of_the_tile():
+    x, y = (int(v) for v in T.to_tile_f(47.40, 8.50))
+    west, south, east, north = T.tile_bounds(x, y)
+    assert explorer.tile_in_zone((x, y), [{"lat": 47.40, "lon": 8.50, "radius_m": 100}])
+    # A zone centred 300 m east of the tile's east edge reaches in only with a radius above 300 m.
+    lon = east + 300 / (111_320 * 0.677)
+    mid = (south + north) / 2
+    assert not explorer.tile_in_zone((x, y), [{"lat": mid, "lon": lon, "radius_m": 250}])
+    assert explorer.tile_in_zone((x, y), [{"lat": mid, "lon": lon, "radius_m": 350}])
+    assert not explorer.tile_in_zone((x, y), [])
+
+
+def test_targets_grow_the_square_and_point_at_the_nearest_new_tiles():
+    block = {(x, y) for x in range(100, 103) for y in range(200, 203)} - {(102, 202)}
+    gap = T.next_square_gap(block, 3)
+    home = explorer._centre((101, 201), z=10)
+    plan = explorer.targets(block, gap, [], home=home, z=10, nearest=3)
+    assert plan["origin"] == "home"
+    assert [(t["x"], t["y"]) for t in plan["square"]] == [(102, 202)]
+    near = [(t["x"], t["y"]) for t in plan["nearest"]]
+    assert near[0] == (102, 202) and len(near) == 3 and not set(near) & block
+    assert plan["nearest"][0]["direction"] == "SE"  # x grows east, y grows south
+    assert plan["nearest"][0]["km"] <= plan["nearest"][-1]["km"]
+    # A privacy zone over home moves the origin off home, and tiles in a zone are never targets.
+    lat, lon = explorer._centre((102, 202), z=10)
+    zones = [{"lat": home[0], "lon": home[1], "radius_m": 100}, {"lat": lat, "lon": lon, "radius_m": 100}]
+    hidden = explorer.targets(block, gap, zones, home=home, z=10, nearest=3)
+    assert hidden["origin"] == "cluster" and hidden["square"] == []
+    assert (102, 202) not in {(t["x"], t["y"]) for t in hidden["nearest"]}
+    assert explorer.targets(set(), None, []) is None
+
+
+def test_demo_tiles_carry_targets(client):
+    tiles = client.get("/api/explorer/tiles").json()
+    plan = tiles["targets"]
+    visited = {(t["x"], t["y"]) for t in tiles["tiles"]}
+    assert plan["origin"] == "cluster" and len(plan["nearest"]) == explorer.NEAREST_TARGETS
+    assert [[t["x"], t["y"]] for t in plan["square"]] == tiles["gap"]["missing"]
+    assert not {(t["x"], t["y"]) for t in plan["nearest"]} & visited
+
+
+def test_demo_records_have_routes(client):
+    records = client.get("/api/explorer/records").json()
+    ids = [r["id"] for r in records]
+    assert ids[:3] == ["fastest_pace", "longest_run", "most_climbing"] and "longest_walk" in ids
+    for record in records:
+        assert client.get(f"/api/activities/{record['activity_id']}/track").status_code == 200
+    late = client.get("/api/explorer/records", params={"since": "2026-11-01"}).json()
+    assert all(r["date"] >= "2026-11-01" for r in late)
+
+
+def test_period_filter_limits_tiles_heatmap_and_totals(client, frozen_today):
+    seed([(1, 10, "running", True), (2, 12, "walking", True)])
+    put_track("1", EAST)
+    put_track("2", NORTH)
+    params = {"mode": "live", "since": "2026-11-12", "until": "2026-11-12"}
+    everything = client.get("/api/explorer/tiles", params={"mode": "live"}).json()
+    assert everything["period"] is None
+    day = client.get("/api/explorer/tiles", params=params).json()
+    north = T.track_tiles([NORTH])
+    assert {(t["x"], t["y"]) for t in day["tiles"]} == north and day["targets"] is None
+    # The shared start tile was first visited on Nov 10, so it is touched but not new in the period.
+    assert day["period"] == {"since": "2026-11-12", "until": "2026-11-12", "tiles": len(north), "max_square": 1, "cluster": 0,
+                             "gps_activities": 1, "new_tiles": len(north) - 1}
+    heat = client.get("/api/explorer/heatmap", params=params).json()
+    assert {line["activity_id"] for line in heat["lines"]} == {"2"}
+    assert client.get("/api/explorer/heatmap", params={"mode": "live", "until": "2026-11-11"}).json()["count"] == 1

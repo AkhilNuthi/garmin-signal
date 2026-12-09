@@ -60,6 +60,85 @@
   font-size: 13px;
 }
 
+.replay {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 4px 0 8px;
+  font-size: 13px;
+}
+
+.scrubber {
+  flex: 1 1 160px;
+  min-width: 120px;
+  accent-color: var(--accent-strong);
+}
+
+.replayDate {
+  min-width: 92px;
+  font-variant-numeric: tabular-nums;
+}
+
+.replayCount {
+  font-variant-numeric: tabular-nums;
+}
+
+.replayCount b {
+  font: 800 18px/1 var(--font-heading);
+  letter-spacing: -0.02em;
+}
+
+.targetButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.targetButton:hover {
+  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+}
+
+.targetButton:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
+.targetButton svg {
+  color: #eb6834;
+}
+
+.recordButton {
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.recordButton:hover,
+.recordButton[aria-pressed='true'] {
+  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+}
+
+.recordButton:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
 .groundLink {
   display: flex;
   align-items: center;

@@ -10,6 +10,7 @@ from app.llm import agent, grounding
 from app.llm.anthropic_provider import AnthropicProvider
 from app.llm.base import ToolCall, Turn
 from app.llm.ollama_provider import OllamaProvider
+from app.llm.ollama_provider import unload as real_unload  # conftest stubs the module attribute
 
 COMPARE = {"metric": "sleep_score", "a_start": "2026-11-03", "a_end": "2026-11-09", "b_start": "2026-11-10", "b_end": "2026-11-16"}
 
@@ -81,6 +82,67 @@ def test_unrepaired_answer_is_marked_unverified(frozen_today):
     provider = FakeProvider([Turn(text="You ran 42 km."), Turn(text="You ran 42 km.")])
     result = agent.ask("How far did I run?", "demo", provider)
     assert result["grounding"]["verified"] is False and result["grounding"]["unsupported"] == ["42"]
+
+
+def test_general_answer_keeps_its_numbers_and_is_labelled(frozen_today):
+    # General knowledge isn't rewritten or turned into a data lookup (that once became a 97 s data dump); it is labelled.
+    provider = FakeProvider([Turn(text="Body Battery is a 0 to 100 energy estimate; it drains by 5 an hour when stressed.")])
+    result = agent.ask("What does body battery mean?", "demo", provider)
+    assert len(provider.log) == 1 and result["answer"].startswith("Body Battery is") and result["sources"] == []
+    assert result["kind"] == "general" and result["grounding"]["general"] and not result["grounding"]["verified"]
+    assert "repaired" not in result["grounding"] and len(result["follow_ups"]) >= 2
+
+
+def test_data_question_answered_from_memory_is_nudged_to_look_it_up(frozen_today):
+    provider = FakeProvider([
+        Turn(text="Your HRV averaged about 60 ms last week."),
+        call("summarize_metric", {"metric": "steps", "window": "last_week"}),
+        Turn(text="You walked a little more than the week before."),
+    ])
+    result = agent.ask("How many steps did I take last week?", "demo", provider)
+    assert "answered without looking anything up" in provider.log[1][1] and "60" in provider.log[1][1]
+    assert result["kind"] == "data" and result["grounding"]["nudged"] and result["sources"][0]["tool"] == "summarize_metric"
+
+
+def test_general_question_with_numbers_is_not_nudged(frozen_today):
+    provider = FakeProvider([Turn(text="Zone 2 is roughly 60 to 70% of your maximum heart rate.")])
+    result = agent.ask("Explain zone 2 training", "demo", provider)
+    assert len(provider.log) == 1 and result["kind"] == "general" and "nudged" not in result["grounding"]
+
+
+def test_kind_comes_from_the_lookups_not_the_model():
+    ok = lambda tool: {"tool": tool, "args": {}, "ok": True}  # noqa: E731
+    assert agent.answer_kind([]) == "general"
+    assert agent.answer_kind([ok("lookup_science"), ok("convert")]) == "general"
+    assert agent.answer_kind([ok("get_today")]) == "data"
+    assert agent.answer_kind([ok("get_today"), ok("lookup_science")]) == "mixed"
+    assert agent.answer_kind([{"tool": "get_today", "args": {}, "ok": False}]) == "general"
+
+
+def test_follow_ups_carry_the_earlier_lookups(frozen_today):
+    provider = FakeProvider([call("summarize_metric", {"metric": "steps", "window": "week_before_last"}), Turn(text="Fewer steps.")])
+    history = [{"role": "user", "text": "How many steps did I take last week?"},
+               {"role": "assistant", "text": "You took 84,000 steps." + " More." * 300,
+                "sources": [{"tool": "summarize_metric", "args": {"metric": "steps", "window": "last_week"}}]}]
+    agent.ask("and the week before?", "demo", provider, history)
+    message = provider.log[0][1]
+    assert "Q: How many steps did I take last week?" in message
+    assert "(looked up: summarize_metric(metric=steps, window=last_week))" in message
+    assert len(message.split("A: ")[1].split(chr(10))[0]) <= agent.HISTORY_CHARS + 6  # long answers are clipped
+
+
+def test_repair_that_is_worse_keeps_the_original(frozen_today):
+    provider = FakeProvider([call("summarize_metric", {"metric": "steps", "window": "last_week"}), Turn(text="You walked 42 km."),
+                             Turn(text="You walked 42 km in 3 walks of 14 km.")])
+    assert agent.ask("How far did I walk?", "demo", provider)["answer"] == "You walked 42 km."
+
+
+def test_large_tool_results_are_trimmed_to_fit_the_context():
+    big = {"items": [{"date": f"2026-{m:02d}-{d:02d}", "value": d * 1.5, "note": "x" * 80} for m in range(1, 13) for d in range(1, 29)]}
+    out = agent._fit(big)
+    assert len(json.dumps(out)) <= agent.MAX_RESULT_CHARS and out.get("_note") or "error" in out
+    small = {"value": 1}
+    assert agent._fit(small) is small
 
 
 def test_bad_tool_arguments_return_an_error_result(frozen_today):
@@ -211,6 +273,17 @@ def test_ask_endpoint_answers_with_the_configured_provider(client, frozen_today,
     assert data["provider"] == "fake" and data["sources"][0]["tool"] == "summarize_metric" and data["grounding"]["verified"]
 
 
+def test_ask_accepts_earlier_lookups_in_history_but_bounds_them(client, frozen_today, monkeypatch):
+    provider = FakeProvider([Turn(text="Sure.")])
+    monkeypatch.setattr(routes_ask, "get_provider", lambda: provider)
+    item = {"role": "assistant", "text": "12 km", "sources": [{"tool": "summarize_metric", "args": {"metric": "run_km", "window": "last_week"}}]}
+    assert client.post("/api/ask", json={"question": "and before?", "history": [item]}).status_code == 200
+    assert "summarize_metric(metric=run_km, window=last_week)" in provider.log[0][1]
+    huge = {**item, "sources": [{"tool": "x", "args": {"a": "y" * 200}}]}
+    assert client.post("/api/ask", json={"question": "q", "history": [huge]}).status_code == 422
+    assert client.post("/api/ask", json={"question": "q", "history": [item] * 13}).status_code == 422
+
+
 def test_ask_is_503_when_switched_off(client, monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "off")
     response = client.post("/api/ask", json={"question": "hi"})
@@ -296,8 +369,12 @@ def test_thinking_models_run_with_thinking_off(monkeypatch):
         return FakeHTTP(200, {"message": {"role": "assistant", "content": "ok"}})
 
     monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
+    monkeypatch.delenv("OLLAMA_THINK", raising=False)
     OllamaProvider("qwen3:8b", "http://x").complete("s", "u")
-    assert bodies[0]["think"] is False
+    OllamaProvider("qwen3:4b", "http://x").complete("s", "u")
+    monkeypatch.setenv("OLLAMA_THINK", "0")
+    OllamaProvider("qwen3:4b", "http://x").complete("s", "u")
+    assert [b["think"] for b in bodies] == [False, True, False]
 
 
 def test_ask_records_where_the_time_went(frozen_today, tmp_path, monkeypatch):
@@ -312,7 +389,18 @@ def test_ask_records_where_the_time_went(frozen_today, tmp_path, monkeypatch):
     assert t["model_calls"] == 2 and t["tool_calls"] == 1 and t["prompt_ms"] == 30.0 and t["generate_ms"] == 12.0
     assert t["total_ms"] >= t["model_ms"] + t["tool_ms"]
     entry = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
-    assert entry["question"] == "How did I sleep?" and [s["step"] for s in entry["timeline"]] == ["model", "tool", "model", "grounding"]
+    assert entry["question"] == "How did I sleep?" and [s["step"] for s in entry["timeline"]] == ["route", "model", "tool", "model", "grounding"]
+    assert entry["prompt_version"] == result["prompt_version"] == agent.prompt_version() and entry["model"] == "fake-1"
+
+
+def test_prompt_version_tracks_the_prompt_and_tool_schemas(monkeypatch):
+    version = agent.prompt_version()
+    assert len(version) == 12 and version == agent.prompt_version()
+    assert agent.prompt_version("A different system prompt.") != version
+    from app.agent import tools
+
+    monkeypatch.setitem(tools.TOOLS, "extra", tools.TOOLS["get_today"])
+    assert agent.prompt_version() != version
 
 
 def _events(response):
@@ -365,3 +453,110 @@ def test_ollama_streams_text_and_tool_calls(monkeypatch):
     turn = session.send_user("hi")
     assert pieces == ["You ", "slept"] and turn.stop == "tool_use" and turn.tool_calls[0].args == {"day": "2026-11-16"}
     assert turn.usage == {"input_tokens": 50, "output_tokens": 3} and turn.timing["generate_ms"] == 2.0
+
+
+@pytest.mark.parametrize("model, profile, num_predict", [
+    ("qwen3:4b", "small", 2000), ("qwen3:8b", "medium", 800), ("llama3:latest", "medium", 800),
+    ("qwen3:14b-q4_K_M", "large", 1000), ("qwen3:30b-a3b", "xl", 1000), ("hf.co/org/Qwen3-4B-GGUF:Q4_K_M", "small", 2000),
+])
+def test_model_profiles_follow_the_model_size(model, profile, num_predict, monkeypatch):
+    from app.llm.ollama_provider import model_options
+
+    for name in ("OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT", "OLLAMA_TIMEOUT_S", "OLLAMA_THINK"):
+        monkeypatch.delenv(name, raising=False)
+    options = model_options(model)
+    assert options["profile"] == profile and options["num_predict"] == num_predict and options["num_ctx"] >= 12288
+    assert options["think"] is (profile == "small")  # small models reason as plain text unless thinking is on
+
+
+def test_env_overrides_beat_the_profile(monkeypatch):
+    monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
+    monkeypatch.setenv("OLLAMA_NUM_PREDICT", "300")
+    provider = OllamaProvider("qwen3:14b", "http://ollama")
+    provider._capabilities = []
+    assert provider.base_body(0)["options"]["num_ctx"] == 8192 and provider.options["num_predict"] == 300
+
+
+def _ollama_get(tags=None, ps=None, down=False):
+    import requests
+
+    def get(url, timeout):
+        if down:
+            raise requests.ConnectionError("refused")
+        return FakeHTTP(200, {"models": ps if url.endswith("/api/ps") else tags})
+    return get
+
+
+def test_status_gives_the_exact_fix_when_ollama_is_down_or_the_model_is_missing(monkeypatch):
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(down=True))
+    out = OllamaProvider("qwen3:8b", "http://127.0.0.1:11434").status()
+    assert not out["reachable"] and "ollama serve" in out["error"] and "ollama pull qwen3:8b" in out["error"]
+    out = OllamaProvider("qwen3:8b", "http://host.docker.internal:11434").status()
+    assert "--profile local-ai" in out["error"]
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=[{"name": "llama3:latest", "model": "llama3:latest"}]))
+    out = OllamaProvider("qwen3:4b", "http://ollama").status()
+    assert out["reachable"] and "`ollama pull qwen3:4b`" in out["error"] and out["models"] == ["llama3:latest"]
+    assert out["profile"] == "small"
+
+
+def test_status_reports_how_much_of_the_model_is_on_the_gpu(monkeypatch):
+    tags = [{"name": "qwen3:8b", "model": "qwen3:8b"}]
+    ps = [{"name": "qwen3:8b", "model": "qwen3:8b", "size": 6_000_000_000, "size_vram": 5_220_000_000, "context_length": 12288}]
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=tags, ps=ps))
+    out = OllamaProvider("qwen3:8b", "http://ollama").status()
+    assert out["error"] is None and out["loaded"] and out["gpu_percent"] == 87 and "13% of qwen3:8b runs on the CPU" in out["gpu_hint"]
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=tags, ps=[{**ps[0], "size_vram": 6_000_000_000}]))
+    out = OllamaProvider("qwen3:8b", "http://ollama").status()
+    assert out["gpu_percent"] == 100 and "gpu_hint" not in out
+    monkeypatch.setattr("app.llm.ollama_provider.requests.get", _ollama_get(tags=tags, ps=[]))
+    assert OllamaProvider("qwen3:8b", "http://ollama").status()["loaded"] is False
+
+
+def test_unload_asks_ollama_to_drop_the_model_and_never_raises(monkeypatch):
+    import requests
+
+    sent = {}
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post",
+                        lambda url, json, timeout: sent.update(url=url, body=json) or SimpleNamespace(status_code=200))
+    assert real_unload("http://127.0.0.1:11434/", "qwen3:8b") is True
+    assert sent == {"url": "http://127.0.0.1:11434/api/generate", "body": {"model": "qwen3:8b", "keep_alive": 0}}
+
+    def down(*args, **kwargs):
+        raise requests.ConnectionError("refused")
+
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", down)
+    assert real_unload("http://127.0.0.1:11434", "qwen3:8b") is False
+
+
+def test_switching_off_or_changing_model_frees_the_old_model(client, unloads):
+    client.put("/api/preferences", json={"weather_enabled": True})
+    assert unloads == []  # unrelated settings leave the model alone
+    client.put("/api/preferences", json={"ollama_model": "qwen3:14b"})
+    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")]
+    client.put("/api/preferences", json={"llm_provider": "off"})
+    assert unloads[-1] == ("http://127.0.0.1:11434", "qwen3:14b")
+    client.put("/api/preferences", json={"llm_provider": "ollama"})
+    assert len(unloads) == 2  # switching on loads nothing until the first question
+
+
+def test_free_memory_now_endpoint(client, unloads, monkeypatch):
+    monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": True, "error": None, "loaded": False})
+    data = client.post("/api/llm/unload").json()
+    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")] and data["loaded"] is False
+    monkeypatch.setattr("app.llm.ollama_provider.unload", lambda url, model: False)
+    assert client.post("/api/llm/unload").status_code == 503
+    client.put("/api/preferences", json={"llm_provider": "off"})
+    assert client.post("/api/llm/unload").status_code == 409
+
+
+def test_off_never_loads_a_model_for_warm_up_or_weekly_reports(monkeypatch, frozen_today):
+    from datetime import date
+
+    from app.llm import warmup
+    from app.services import weekly
+
+    monkeypatch.setenv("LLM_PROVIDER", "off")
+    monkeypatch.setattr(OllamaProvider, "post", lambda *a, **k: pytest.fail("the model was called"))
+    warmup.warm_up()
+    assert weekly.generate(date(2026, 11, 9))["generator"] == "template"

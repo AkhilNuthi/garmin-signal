@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CheckCircle2, ChevronDown, CircleAlert, SendHorizontal, Sparkles, TriangleAlert } from 'lucide-react'
-import { useAskStream, useLlmStatus } from '../../api/hooks.js'
+import { BookOpen, CheckCircle2, ChevronDown, CircleAlert, RotateCcw, SendHorizontal, Sparkles, ThumbsDown, ThumbsUp, TriangleAlert } from 'lucide-react'
+import { useAskFeedback, useAskStream, useLlmStatus } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { MiniMarkdown } from '../../components/MiniMarkdown.jsx'
 import { Button, Card, Pill, inputClass } from '../../components/ui/index.jsx'
@@ -15,6 +15,23 @@ const SUGGESTIONS = [
   'How many runs did I do in the last 4 weeks?',
   'Does heat slow me down?',
 ]
+
+const HISTORY_ITEMS = 12  // the API's limit: 6 questions and their answers
+
+/** Earlier lookups travel with each answer (scalar arguments only), so "and the week before?" can repeat them. */
+function historySources(sources = []) {
+  return sources.filter(s => s.ok).slice(0, 8).map(({ tool, args = {} }) => ({
+    tool,
+    args: Object.fromEntries(Object.entries(args).filter(([k, v]) => k.length <= 40 && (v === null || ['number', 'boolean'].includes(typeof v)
+      || (typeof v === 'string' && v.length <= 80))).slice(0, 10)),
+  }))
+}
+
+function conversationHistory(turns) {
+  return turns.flatMap(t => (t.result
+    ? [{ role: 'user', text: t.question }, { role: 'assistant', text: t.result.answer.slice(0, 2000), sources: historySources(t.result.sources) }]
+    : [])).slice(-HISTORY_ITEMS)
+}
 
 export default function AskPage() {
   const { mode } = useMode()
@@ -32,21 +49,23 @@ function AskConversation() {
   const last = turns[turns.length - 1]
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [turns.length, ask.isPending, last?.text?.length])
 
-  const send = text => {
+  // A retry asks the same question again with the person's hint, in the conversation as it was before the wrong answer.
+  const send = (text, retry = null) => {
     const q = text.trim()
     if (!q || ask.isPending) return
-    const history = turns.flatMap(t => (t.result ? [{ role: 'user', text: t.question }, { role: 'assistant', text: t.result.answer }] : [])).slice(-6)
-    setTurns(ts => [...ts, { question: q, text: '', lookups: [] }])
+    const history = conversationHistory(retry ? turns.slice(0, retry.index) : turns)
+    setTurns(ts => [...ts, { question: q, text: '', lookups: [], hint: retry?.hint }])
     setQuestion('')
     const update = change => setTurns(ts => ts.map((t, i) => (i === ts.length - 1 ? { ...t, ...change(t) } : t)))
     const onEvent = event => {
-      if (event.type === 'text') update(t => ({ text: t.text + event.delta }))
-      else if (event.type === 'reset') update(() => ({ text: '', checking: event.reason === 'checking' }))
+      if (event.type === 'text') update(t => ({ text: t.text + event.delta, draft: '' }))
+      // While numbers are re-checked, keep the first draft on screen (dimmed) instead of blanking it.
+      else if (event.type === 'reset') update(t => ({ text: '', checking: event.reason === 'checking', draft: event.reason === 'checking' ? t.text : '' }))
       else if (event.type === 'tool') update(t => ({ lookups: [...t.lookups, event.tool] }))
       else if (event.type === 'done') update(() => ({ result: event.result }))
       else if (event.type === 'error') update(() => ({ error: new Error(event.detail) }))
     }
-    ask.mutate({ question: q, history, onEvent }, { onError: error => update(() => ({ error })) })
+    ask.mutate({ question: q, history, onEvent, hint: retry?.hint, retryOf: retry?.answerId }, { onError: error => update(() => ({ error })) })
   }
 
   const s = status.data
@@ -81,7 +100,10 @@ function AskConversation() {
             </div>
           </div>
         )}
-        {turns.map((t, i) => <TurnView key={i} turn={t} />)}
+        {turns.map((t, i) => (
+          <TurnView key={i} turn={t} feedback={s?.feedback !== false} onFollowUp={i === turns.length - 1 && !ask.isPending ? send : null}
+            onRetry={ask.isPending ? null : hint => send(t.question, { hint, answerId: t.result.answer_id, index: i })} />
+        ))}
         <div ref={end} />
         <form className={styles.composer} onSubmit={e => { e.preventDefault(); send(question) }}>
           <input className={inputClass} value={question} maxLength={500} placeholder="Ask about your sleep, HRV, training, steps or journal…"
@@ -96,30 +118,43 @@ function AskConversation() {
   )
 }
 
+/** Which model answers, and how much memory a local one holds; links to Settings → AI assistants to change or free it. */
 function ProviderPill({ status }) {
-  if (status.privacy === null) return <Pill>AI off</Pill>
-  const label = status.privacy === 'local' ? `Local · ${status.model}` : `Claude · ${status.model}`
-  return <Pill tone={status.privacy === 'local' ? 'good' : 'warn'} dot={status.reachable && !status.error ? 'var(--status-good)' : 'var(--status-warning)'}>{label}</Pill>
+  const label = status.privacy === null ? 'Ask is off'
+    : status.privacy === 'local' ? `Local · ${status.model}${status.loaded ? ` · ${(status.size_bytes / 1e9).toFixed(1)} GB loaded` : ''}`
+      : `Claude · ${status.model}`
+  return (
+    <Link to="/settings#assistant" className={styles.pillLink} title="AI assistant settings">
+      {status.privacy === null ? <Pill>{label}</Pill>
+        : <Pill tone={status.privacy === 'local' ? 'good' : 'warn'} dot={status.reachable && !status.error ? 'var(--status-good)' : 'var(--status-warning)'}>{label}</Pill>}
+    </Link>
+  )
 }
 
-function TurnView({ turn }) {
-  const { question, result, error, text, lookups = [], checking } = turn
+function TurnView({ turn, feedback, onFollowUp, onRetry }) {
+  const { question, result, error, text, lookups = [], checking, draft, hint } = turn
   const status = checking ? 'Double-checking the numbers…'
     : lookups.length ? `Looking up ${lookups[lookups.length - 1].replace(/_/g, ' ')}…` : 'Looking through your data…'
   return (
     <div className={styles.turn}>
       <div className={styles.question}>{question}</div>
-      {!result && !error && text && <div className={styles.answer}><MiniMarkdown text={text} className={styles.markdown} /></div>}
+      {hint && <div className={`${page.small} ${page.muted}`}>Trying again with your hint: “{hint}”</div>}
+      {!result && !error && (text || draft) && (
+        <div className={`${styles.answer} ${text ? '' : styles.draft}`}><MiniMarkdown text={text || draft} className={styles.markdown} /></div>
+      )}
       {!result && !error && <div className={styles.thinking} aria-live="polite">{text ? 'Checking every number…' : status}</div>}
       {error && <div className={styles.error} role="alert">{error.message}</div>}
       {result && (
         <div className={styles.answer}>
           <MiniMarkdown text={result.answer} className={styles.markdown} />
           <div className={styles.meta}>
-            {result.grounding.verified
+            {result.route === 'small_talk' ? null : result.kind === 'general'
+              ? <Pill title="Answered from the model's general knowledge (and Signal's research library, if cited), not from your data."><BookOpen size={11} /> General knowledge — not from your data</Pill>
+              : result.grounding.verified
               ? <Pill tone="good"><CheckCircle2 size={11} /> Numbers verified{result.grounding.checked ? ` (${result.grounding.checked})` : ''}</Pill>
               : <Pill tone="warn" title={`Not found in the data: ${result.grounding.unsupported.join(', ')}`}><TriangleAlert size={11} /> Some numbers unverified</Pill>}
             <span className={page.muted}>{result.provider} · {result.model} · {(result.latency_ms / 1000).toFixed(1)} s</span>
+            {feedback && result.answer_id && <Feedback answerId={result.answer_id} onRetry={onRetry} />}
           </div>
           {result.sources.length > 0 && (
             <details className={styles.sources}>
@@ -133,8 +168,55 @@ function TurnView({ turn }) {
               </ul>
             </details>
           )}
+          {onFollowUp && result.follow_ups?.length > 0 && (
+            <div className={styles.followUps} aria-label="Suggested follow-ups">
+              {result.follow_ups.map(text => <button key={text} type="button" className={styles.suggestion} onClick={() => onFollowUp(text)}>{text}</button>)}
+            </div>
+          )}
         </div>
       )}
     </div>
+  )
+}
+
+const COMMENT_MAX = 500
+
+/** Thumbs up / down on one answer; a thumbs-down can say what was wrong, and then try again with that as a hint.
+ * Stored locally in logs/ask_feedback.jsonl; a thumbs up may teach Ask the answer's lookups. */
+function Feedback({ answerId, onRetry }) {
+  const save = useAskFeedback()
+  const [rating, setRating] = useState(null)
+  const [comment, setComment] = useState('')
+  const [sent, setSent] = useState(null)
+  const rate = value => {
+    setRating(value)
+    setSent(null)
+    if (value === 'up') save.mutate({ answerId, rating: 'up' }, { onSuccess: setSent })
+  }
+  const sendDown = event => {
+    event.preventDefault()
+    save.mutate({ answerId, rating: 'down', comment: comment.trim() }, { onSuccess: setSent })
+  }
+  return (
+    <span className={styles.feedback}>
+      <button type="button" className={styles.thumb} aria-label="Good answer" aria-pressed={rating === 'up'} onClick={() => rate('up')} disabled={save.isPending}>
+        <ThumbsUp size={13} />
+      </button>
+      <button type="button" className={styles.thumb} aria-label="Bad answer" aria-pressed={rating === 'down'} onClick={() => rate('down')} disabled={save.isPending}>
+        <ThumbsDown size={13} />
+      </button>
+      {rating === 'down' && !sent && (
+        <form className={styles.comment} onSubmit={sendDown}>
+          <input className={inputClass} value={comment} maxLength={COMMENT_MAX} placeholder="What was wrong? (optional)"
+            aria-label="What was wrong with this answer" onChange={e => setComment(e.target.value)} />
+          <Button type="submit" size="small" disabled={save.isPending}>Send</Button>
+        </form>
+      )}
+      {sent && <span className={page.muted} role="status">{sent.learned ? 'Thanks. Signal will look similar questions up this way.' : 'Thanks for the feedback'}</span>}
+      {sent?.retry && onRetry && (
+        <Button size="small" icon={RotateCcw} onClick={() => onRetry(comment.trim())}>Try again with this hint</Button>
+      )}
+      {save.isError && <span className={styles.error} role="alert">{save.error.message}</span>}
+    </span>
   )
 }

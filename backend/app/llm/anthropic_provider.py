@@ -1,13 +1,13 @@
 """Claude through the Anthropic API (opt-in: questions and the numbers that answer them leave this computer)."""
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import anthropic
 
 from ..agent.tools import Tool
 from .base import ProviderUnavailable, ToolCall, ToolResult, Turn
+from .untrusted import fence
 
 MAX_TOKENS = 16000
 EFFORT = "medium"
@@ -48,7 +48,7 @@ class AnthropicSession:
 
     def send_tool_results(self, results: list[ToolResult]) -> Turn:
         self.messages.append({"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": r.call.id, "content": json.dumps(r.content), "is_error": r.is_error} for r in results
+            {"type": "tool_result", "tool_use_id": r.call.id, "content": fence(r.call.name, r.content), "is_error": r.is_error} for r in results
         ]})
         return self._create()
 

@@ -10,11 +10,11 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .. import config, settings_store
 from ..database import connection
-from ..llm import agent
+from ..llm import agent, feedback, memory, ollama_provider
 from ..llm.anthropic_provider import verify_key
 from ..llm.base import Provider, ProviderUnavailable
 from ..llm.factory import get_provider
@@ -27,14 +27,39 @@ Mode = Annotated[Literal["demo", "live"], Query()]
 OFF_DETAIL = "AI features are switched off. Turn them on in Settings → AI assistants."
 
 
+Scalar = str | int | float | bool | None
+
+
+class HistorySource(BaseModel):
+    """A lookup an earlier answer made, so follow-ups ("and the week before?") can repeat it with new dates."""
+    tool: str = Field(max_length=60)
+    args: dict[str, Scalar] = Field(default_factory=dict)
+
+    @field_validator("args")
+    @classmethod
+    def _small(cls, args: dict[str, Scalar]) -> dict[str, Scalar]:
+        if len(args) > 10 or any(len(k) > 40 or (isinstance(v, str) and len(v) > 80) for k, v in args.items()):
+            raise ValueError("too many or too long arguments")
+        return args
+
+
 class HistoryItem(BaseModel):
     role: Literal["user", "assistant"]
     text: str = Field(max_length=2000)
+    sources: list[HistorySource] = Field(default_factory=list, max_length=8)
 
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
-    history: list[HistoryItem] = Field(default_factory=list, max_length=6)
+    history: list[HistoryItem] = Field(default_factory=list, max_length=12)  # 6 questions and answers; the agent uses the last 8
+    hint: str | None = Field(default=None, max_length=300)  # "Try again with this hint": what was wrong with answer retry_of
+    retry_of: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+class FeedbackRequest(BaseModel):
+    answer_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    rating: Literal["up", "down"]
+    comment: str | None = Field(default=None, max_length=500)
 
 
 class KeyRequest(BaseModel):
@@ -61,7 +86,8 @@ def _acquire() -> None:
 def _ask(payload: AskRequest, mode: str) -> dict[str, Any]:
     _acquire()
     try:
-        return agent.ask(payload.question.strip(), mode, _provider(), [h.model_dump() for h in payload.history])
+        return agent.ask(payload.question.strip(), mode, _provider(), [h.model_dump() for h in payload.history],
+                         hint=payload.hint, retry_of=payload.retry_of)
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     finally:
@@ -79,7 +105,8 @@ def _stream(payload: AskRequest, mode: str) -> Iterator[str]:
     def work() -> None:
         try:
             provider = get_provider()
-            result = agent.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history], events.put)
+            result = agent.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history], events.put,
+                               hint=payload.hint, retry_of=payload.retry_of)
             events.put({"type": "done", "result": result})
         except ProviderUnavailable as exc:
             events.put({"type": "error", "detail": str(exc)})
@@ -113,10 +140,50 @@ def ask_stream(payload: AskRequest, mode: Mode = "demo") -> StreamingResponse:
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@router.post("/ask/feedback")
+def ask_feedback(payload: FeedbackRequest) -> dict[str, Any]:
+    """Thumbs up / down on one answer, stored with its question and answer (looked up server-side by answer_id).
+    A thumbs up may teach Ask the answer's lookups (``learned``); a thumbs down with a comment offers a retry with that
+    comment as a hint (``retry``). Like every other write, it needs the app password when one is set, and SIGNAL_DEMO_ONLY
+    refuses it."""
+    try:
+        entry = feedback.record(payload.answer_id, payload.rating, payload.comment)
+    except OSError as exc:
+        logger.warning("could not write ask feedback", extra={"error_type": type(exc).__name__})
+        raise HTTPException(status_code=500, detail="Couldn't save the feedback.") from exc
+    if entry is None:
+        raise HTTPException(status_code=404, detail="That answer is too old to rate. Ask again and rate the new answer.")
+    return {"saved": True, "answer_id": payload.answer_id, "rating": payload.rating, "learned": entry.get("learned", False),
+            "retry": payload.rating == "down" and bool(entry["comment"])}
+
+
+@router.get("/ask/memory")
+def ask_memory() -> dict[str, Any]:
+    """What Ask has learned from thumbs up: one example per kind of question (its lookups, never an answer)."""
+    examples = sorted(memory.load(), key=lambda e: (-e["strength"], e["signature"]))
+    return {"enabled": settings_store.ask_memory_enabled(), "count": len(examples),
+            "examples": [{k: e.get(k) for k in ("id", "signature", "tools", "phrasings", "strength", "source", "created", "last_used")}
+                         for e in examples]}
+
+
+@router.delete("/ask/memory/{example_id}", status_code=204)
+def forget_example(example_id: str) -> Response:
+    if not memory.delete(example_id):
+        raise HTTPException(status_code=404, detail="No such example.")
+    return Response(status_code=204)
+
+
+@router.delete("/ask/memory", status_code=204)
+def forget_all() -> Response:
+    memory.clear()
+    return Response(status_code=204)
+
+
 @router.get("/llm/status")
 def status() -> dict[str, Any]:
     name = settings_store.llm_provider()
     out: dict[str, Any] = {"provider": name, "model": settings_store.llm_model(name) if name != "off" else None,
+                           "feedback": not config.demo_only(),  # a read-only public demo doesn't collect ratings or learn
                            "anthropic_key_source": settings_store.anthropic_key_source(), "ollama_url": settings_store.ollama_url()}
     try:
         provider = get_provider()
@@ -125,6 +192,16 @@ def status() -> dict[str, Any]:
     if provider is None:
         return {**out, "reachable": False, "error": OFF_DETAIL, "privacy": None}
     return {**out, **provider.status(), "privacy": provider.privacy}
+
+
+@router.post("/llm/unload")
+def unload() -> dict[str, Any]:
+    """Free the local model's GPU memory now; the next question loads it again (a few seconds)."""
+    if settings_store.llm_provider() != "ollama":
+        raise HTTPException(status_code=409, detail="Only a local model can be unloaded.")
+    if not ollama_provider.unload(settings_store.ollama_url(), settings_store.llm_model("ollama")):
+        raise HTTPException(status_code=503, detail=f"Ollama isn't running at {settings_store.ollama_url()}.")
+    return status()
 
 
 @router.put("/llm/anthropic-key")
