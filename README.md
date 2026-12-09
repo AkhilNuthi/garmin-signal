@@ -74,7 +74,7 @@ Signal's AI runs on **your computer by default**, using [Ollama](https://ollama.
 - macOS: `launchctl setenv OLLAMA_FLASH_ATTENTION 1` and `launchctl setenv OLLAMA_KV_CACHE_TYPE q8_0`, then restart the Ollama app.
 - Linux (systemd): `sudo systemctl edit ollama`, add `Environment="OLLAMA_FLASH_ATTENTION=1"` and `Environment="OLLAMA_KV_CACHE_TYPE=q8_0"` under `[Service]`, then `sudo systemctl restart ollama`.
 
-Settings → AI assistants shows how much of the model is on the GPU (for example "100% GPU"). Signal picks a context size and answer length for the model's size (`qwen3:4b`, `8b`, `14b`, …); `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and `OLLAMA_TIMEOUT_S` in `.env` override them.
+Settings → AI assistants shows how much of the model is on the GPU (for example "100% GPU"). The model stays loaded for 10 minutes after a question (`OLLAMA_KEEP_ALIVE` changes it), so the next answer is quick; choosing **Off** or **Free GPU memory now** releases the graphics card at once. Signal picks a context size and answer length for the model's size (`qwen3:4b`, `8b`, `14b`, …); `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and `OLLAMA_TIMEOUT_S` in `.env` override them.
 
 **Which model for my computer?** `qwen3:8b` on an 8 GB NVIDIA GPU, `qwen3:4b` on a computer without one, `qwen3:14b` with 12–16 GB of VRAM. Details and the memory arithmetic: [docs/HARDWARE.md](docs/HARDWARE.md).
 

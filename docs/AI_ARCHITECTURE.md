@@ -38,7 +38,7 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 |---|---|---|
 | Where it runs | This computer | Anthropic's API |
 | Privacy | Nothing leaves the machine | Question + tool results are sent to Anthropic; the UI says so |
-| Settings | `OLLAMA_URL`, model (default `qwen3:8b`), `num_ctx` 12k (`OLLAMA_NUM_CTX`), `keep_alive` 30m, `127.0.0.1` by default, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
+| Settings | `OLLAMA_URL`, model (default `qwen3:8b`), `num_ctx` 12k (`OLLAMA_NUM_CTX`), `keep_alive` 10m (`OLLAMA_KEEP_ALIVE`), `127.0.0.1` by default, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
 
 ## Speed
 
@@ -58,7 +58,7 @@ Three fixes, in order of effect:
 
 1. **`127.0.0.1`, not `localhost`.** On Windows, `localhost` tries IPv6 first and waits 2 s before falling back. That cost 2 s on every model call, 4 to 6 s per question, and was invisible in Ollama's own timings.
 2. **Smaller tool definitions.** The metric list was repeated in 10 tool schemas. It now lives once, in `summarize_metric`, and the tools prompt went from ~7,200 to ~5,100 tokens.
-3. **Fit the model on the GPU.** At a 16k context the 8B model ran 20% on CPU. At 12k (`OLLAMA_NUM_CTX`) it's 13%. `keep_alive` is 30 minutes so the model isn't reloaded between questions. When Signal starts it warms the model in the background (`llm/warmup.py`, off with `OLLAMA_WARMUP=0`): one request with the real system prompt, tools and `num_ctx`, so the first question skips the 10+ second cold load. Greetings and thanks are answered by `llm/router.py` without calling the model. It can also send only the tools a question's topic needs (`ASK_NARROW_TOOLS=1`), but this is off: measured on qwen3:8b it was ~1 s slower, because a changing tool list breaks Ollama's cached prompt prefix.
+3. **Fit the model on the GPU.** At a 16k context the 8B model ran 20% on CPU. At 12k (`OLLAMA_NUM_CTX`) it's 13%. `keep_alive` is 10 minutes so the model isn't reloaded between questions, yet doesn't hold ~6 GB of VRAM for long when idle (the first question after a longer pause reloads it in a few seconds). Switching Ask to Off or Claude, or to another local model, unloads the previous model at once (`keep_alive: 0`), and Settings → AI assistants has a "Free GPU memory now" button (`POST /api/llm/unload`). When Signal starts it warms the model in the background (`llm/warmup.py`, off with `OLLAMA_WARMUP=0`): one request with the real system prompt, tools and `num_ctx`, so the first question skips the 10+ second cold load. Greetings and thanks are answered by `llm/router.py` without calling the model. It can also send only the tools a question's topic needs (`ASK_NARROW_TOOLS=1`), but this is off: measured on qwen3:8b it was ~1 s slower, because a changing tool list breaks Ollama's cached prompt prefix.
 
 Writing the answer is now about 80% of the time, so the next gains are: streaming the answer into the page (done), keeping the whole model on the GPU, or a smaller model.
 
