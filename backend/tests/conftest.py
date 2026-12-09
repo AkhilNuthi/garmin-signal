@@ -29,6 +29,7 @@ FROZEN_TODAY = date(2026, 11, 17)
 def isolated_db(monkeypatch, tmp_path):
     """Give every test a fresh, migrated database."""
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "test.sqlite3")
+    monkeypatch.setenv("ASK_MEMORY_FILE", str(tmp_path / "ask_memory.json"))
     database.init_db()
     yield tmp_path / "test.sqlite3"
 

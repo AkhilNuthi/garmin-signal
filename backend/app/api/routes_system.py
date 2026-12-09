@@ -52,6 +52,7 @@ def settings() -> dict[str, Any]:
                 "provider": settings_store.llm_provider(),
                 "models": {p: settings_store.llm_model(p) for p in ("ollama", "anthropic")},
                 "anthropic_key_source": settings_store.anthropic_key_source(),
+                "memory_enabled": settings_store.ask_memory_enabled(),
             },
         }
 

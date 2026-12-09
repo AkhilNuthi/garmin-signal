@@ -54,6 +54,7 @@ class PreferencesPatch(BaseModel):
     weather_enabled: bool | None = None
     tracks_enabled: bool | None = None
     llm_provider: Literal["ollama", "anthropic", "off"] | None = None
+    ask_memory_enabled: bool | None = None
     ollama_model: str | None = Field(default=None, max_length=80, pattern=r"^[A-Za-z0-9._:/-]+$")
     anthropic_model: str | None = Field(default=None, max_length=80, pattern=r"^claude-[a-z0-9.-]+$")
 

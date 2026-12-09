@@ -1,4 +1,4 @@
-"""How well Ask Signal is doing, from its own local logs: speed, grounding, repairs and thumbs up/down.
+"""How well Ask Signal is doing, from its own local logs: speed, grounding, repairs, thumbs up/down and learned examples.
 
 Reads ``ask_timings.jsonl`` (one line per question, written by ``llm/agent.py``) and ``ask_feedback.jsonl``
 (one line per rating) from the same folder. Only the end of each file is read, malformed lines are skipped and
@@ -111,6 +111,17 @@ def _feedback_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"up": up, "down": down, "up_rate": _rate(up, up + down)}
 
 
+def _memory_stats(questions: list[dict[str, Any]], feedback: list[dict[str, Any]]) -> dict[str, Any]:
+    """How often answers used learned examples, and thumbs up with vs without them: the long-run "is it helping" signal."""
+    from ..llm import memory
+
+    answered = [r for r in questions if not _is_small_talk(r)]
+    used = sum(1 for r in answered if r.get("memory_hits"))
+    return {**memory.safe(memory.stats, default={"examples": 0, "corrected": 0}), "used_rate": _rate(used, len(answered)),
+            "with_memory": _feedback_stats([r for r in feedback if r.get("memory_hits")]),
+            "without_memory": _feedback_stats([r for r in feedback if not r.get("memory_hits")])}
+
+
 def _latest_per_answer(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     """One rating per answer: a changed mind replaces the earlier rating. Ratings without an answer_id all count."""
     keyed: dict[str, dict[str, Any]] = {}
@@ -169,7 +180,7 @@ def health(days: int = 7, recent: int = 5, show_questions: bool = True, now: dat
     } for r in reversed(downs)]
     return {
         "days": days, "since": since.isoformat(timespec="seconds"),
-        **_question_stats(questions), "feedback": _feedback_stats(feedback),
+        **_question_stats(questions), "feedback": _feedback_stats(feedback), "memory": _memory_stats(questions, feedback),
         "by_model": by_model, "by_prompt_version": by_prompt, "recent_down": recent_down,
     }
 
