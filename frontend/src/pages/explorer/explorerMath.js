@@ -123,3 +123,24 @@ export function replaySpan(tiles, hiddenDates = []) {
   if (!dates.length) return null
   return { start: dates[0], end: dates.at(-1), days: daysBetween(dates[0], dates.at(-1)) }
 }
+
+/** { since, until } for a year ('2026') and optional month (1–12), or null for all time. */
+export function periodRange(year, month) {
+  if (!year || year === 'all') return null
+  if (!month || month === 'all') return { since: `${year}-01-01`, until: `${year}-12-31` }
+  const mm = String(month).padStart(2, '0')
+  const last = new Date(Number(year), Number(month), 0).getDate()
+  return { since: `${year}-${mm}-01`, until: `${year}-${mm}-${last}` }
+}
+
+/** Years (newest first) and, per year, the months (1–12) that have a route, from heatmap lines' dates. */
+export function routePeriods(lines) {
+  const byYear = new Map()
+  for (const { date } of lines) {
+    if (!date) continue
+    const [y, m] = [date.slice(0, 4), Number(date.slice(5, 7))]
+    if (!byYear.has(y)) byYear.set(y, new Set())
+    byYear.get(y).add(m)
+  }
+  return [...byYear.keys()].sort().reverse().map(year => ({ year, months: [...byYear.get(year)].sort((a, b) => a - b) }))
+}

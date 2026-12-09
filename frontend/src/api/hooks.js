@@ -181,9 +181,15 @@ export const useAskStream = () => {
 
 // --- Explorer ----------------------------------------------------------------------------------
 export const useExplorer = () => useModeQuery(mode => keys.explorer(mode, 'summary'), '/api/explorer')
-export const useExplorerTiles = () => useModeQuery(mode => keys.explorer(mode, 'tiles'), '/api/explorer/tiles')
-export const useRouteHeatmap = sport =>
-  useModeQuery(mode => keys.explorer(mode, 'heatmap', sport ?? 'all'), '/api/explorer/heatmap', sport ? { sport } : {}, { placeholderData: keepPreviousData })
+// `range` is null (all time) or { since, until } from the Explorer's year/month filter.
+const rangeKey = range => (range ? `${range.since}..${range.until}` : 'all')
+export const useExplorerTiles = (range = null) =>
+  useModeQuery(mode => keys.explorer(mode, 'tiles', rangeKey(range)), '/api/explorer/tiles', range ?? {}, { placeholderData: keepPreviousData })
+export const useRouteHeatmap = (sport, range = null) =>
+  useModeQuery(mode => keys.explorer(mode, 'heatmap', sport ?? 'all', rangeKey(range)), '/api/explorer/heatmap', { ...(sport ? { sport } : {}), ...range },
+    { placeholderData: keepPreviousData })
+export const useExplorerRecords = (range = null) =>
+  useModeQuery(mode => keys.explorer(mode, 'records', rangeKey(range)), '/api/explorer/records', range ?? {}, { placeholderData: keepPreviousData })
 export const useTrack = activityId =>
   useModeQuery(mode => keys.explorer(mode, 'track', activityId), `/api/activities/${encodeURIComponent(activityId ?? '')}/track`, {}, { enabled: Boolean(activityId), retry: false })
 export const usePrivacyZones = () => useModeQuery(mode => keys.explorer(mode, 'zones'), '/api/explorer/privacy-zones')

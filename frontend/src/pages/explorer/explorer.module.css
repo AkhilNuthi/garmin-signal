@@ -116,6 +116,29 @@
   color: #eb6834;
 }
 
+.recordButton {
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.recordButton:hover,
+.recordButton[aria-pressed='true'] {
+  background: var(--surface-2, rgba(127, 127, 127, 0.12));
+}
+
+.recordButton:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 1px;
+}
+
 .groundLink {
   display: flex;
   align-items: center;

@@ -153,3 +153,31 @@ def test_demo_tiles_carry_targets(client):
     assert plan["origin"] == "cluster" and len(plan["nearest"]) == explorer.NEAREST_TARGETS
     assert [[t["x"], t["y"]] for t in plan["square"]] == tiles["gap"]["missing"]
     assert not {(t["x"], t["y"]) for t in plan["nearest"]} & visited
+
+
+def test_demo_records_have_routes(client):
+    records = client.get("/api/explorer/records").json()
+    ids = [r["id"] for r in records]
+    assert ids[:3] == ["fastest_pace", "longest_run", "most_climbing"] and "longest_walk" in ids
+    for record in records:
+        assert client.get(f"/api/activities/{record['activity_id']}/track").status_code == 200
+    late = client.get("/api/explorer/records", params={"since": "2026-11-01"}).json()
+    assert all(r["date"] >= "2026-11-01" for r in late)
+
+
+def test_period_filter_limits_tiles_heatmap_and_totals(client, frozen_today):
+    seed([(1, 10, "running", True), (2, 12, "walking", True)])
+    put_track("1", EAST)
+    put_track("2", NORTH)
+    params = {"mode": "live", "since": "2026-11-12", "until": "2026-11-12"}
+    everything = client.get("/api/explorer/tiles", params={"mode": "live"}).json()
+    assert everything["period"] is None
+    day = client.get("/api/explorer/tiles", params=params).json()
+    north = T.track_tiles([NORTH])
+    assert {(t["x"], t["y"]) for t in day["tiles"]} == north and day["targets"] is None
+    # The shared start tile was first visited on Nov 10, so it is touched but not new in the period.
+    assert day["period"] == {"since": "2026-11-12", "until": "2026-11-12", "tiles": len(north), "max_square": 1, "cluster": 0,
+                             "gps_activities": 1, "new_tiles": len(north) - 1}
+    heat = client.get("/api/explorer/heatmap", params=params).json()
+    assert {line["activity_id"] for line in heat["lines"]} == {"2"}
+    assert client.get("/api/explorer/heatmap", params={"mode": "live", "until": "2026-11-11"}).json()["count"] == 1

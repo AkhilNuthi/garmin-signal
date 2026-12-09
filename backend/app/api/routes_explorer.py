@@ -32,17 +32,32 @@ def explorer_summary(source: Source) -> dict[str, Any]:
                                   home_lat=home.get("lat") if home else None)
 
 
+def _iso(day: date | None) -> str | None:
+    return day.isoformat() if day else None
+
+
 @router.get("/explorer/tiles")
-def explorer_tiles(source: Source) -> dict[str, Any]:
+def explorer_tiles(source: Source, since: date | None = None, until: date | None = None) -> dict[str, Any]:
+    """All tiles, or with ``since``/``until`` only those touched by tracks in the period, plus its totals."""
+    if since or until:
+        state, period = explorer.period_view(source.tracks(), source.explorer(), since=_iso(since), until=_iso(until))
+        view = explorer.tiles_view(state, today=clock.today(), zones=source.privacy_zones())
+        return {**view, "gap": None, "targets": None, "period": period}  # targets are about all-time progress
     home = source.home()
-    return explorer.tiles_view(source.explorer(), today=clock.today(), zones=source.privacy_zones(),
-                               home=(home["lat"], home["lon"]) if home and home.get("lat") is not None else None)
+    return {**explorer.tiles_view(source.explorer(), today=clock.today(), zones=source.privacy_zones(),
+                                  home=(home["lat"], home["lon"]) if home and home.get("lat") is not None else None),
+            "period": None}
 
 
 @router.get("/explorer/heatmap")
 def explorer_heatmap(source: Source, sport: Annotated[str | None, Query(max_length=30)] = None,
-                     since: date | None = None) -> dict[str, Any]:
-    return explorer.heatmap(source.tracks(), source.privacy_zones(), sport=sport, since=since.isoformat() if since else None)
+                     since: date | None = None, until: date | None = None) -> dict[str, Any]:
+    return explorer.heatmap(source.tracks(), source.privacy_zones(), sport=sport, since=_iso(since), until=_iso(until))
+
+
+@router.get("/explorer/records")
+def explorer_records(source: Source, since: date | None = None, until: date | None = None) -> list[dict[str, Any]]:
+    return explorer.route_records(source.activities(), source.tracks(), since=_iso(since), until=_iso(until))
 
 
 @router.get("/activities/{activity_id}/track")

@@ -7,6 +7,7 @@ can be served. Output: frontend/public/demo-data/<key>.json (key scheme matches 
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import re
@@ -53,7 +54,8 @@ def main() -> None:
             return data
 
         for path in ("/api/auth/status", "/api/settings", "/api/today", "/api/journey", "/api/home", "/api/achievements",
-                     "/api/results", "/api/explorer", "/api/explorer/tiles", "/api/explorer/privacy-zones", "/api/explorer/heatmap", "/api/updates", "/api/llm/status"):
+                     "/api/results", "/api/explorer", "/api/explorer/tiles", "/api/explorer/privacy-zones", "/api/explorer/heatmap",
+                     "/api/explorer/records", "/api/updates", "/api/llm/status"):
             get(path)
         get("/api/reports/weekly", limit=8)
         for metric in ("minutes", "load", "steps"):
@@ -70,6 +72,17 @@ def main() -> None:
                 get("/api/training", days=days, sport=sport)
         for sport in sports:
             get("/api/explorer/heatmap", sport=sport)
+
+        # Explorer year/month filter: every period with a route (since/until as ExplorerPage sends them).
+        record_ids = {r["activity_id"] for r in get("/api/explorer/records") or []}
+        months = sorted({line["date"][:7] for line in (get("/api/explorer/heatmap") or {}).get("lines", [])})
+        periods = [(f"{y}-01-01", f"{y}-12-31") for y in sorted({m[:4] for m in months})]
+        periods += [(f"{m}-01", f"{m}-{calendar.monthrange(int(m[:4]), int(m[5:]))[1]:02d}") for m in months]
+        for since, until in periods:
+            get("/api/explorer/tiles", since=since, until=until)
+            for sport in (None, *sports):
+                get("/api/explorer/heatmap", sport=sport, since=since, until=until)
+            record_ids |= {r["activity_id"] for r in get("/api/explorer/records", since=since, until=until) or []}
 
         # Journal: the last 13 months plus each day that has something on it.
         today = (get("/api/settings") or {}).get("today") or __import__("datetime").date.today().isoformat()
@@ -95,6 +108,7 @@ def main() -> None:
                         ids |= {a["activity_id"] for a in page.get("items", []) if a.get("has_track")}
                     offset += 15
         ids |= {a["activity_id"] for a in (get("/api/explorer") or {}).get("recent", [])}
+        ids |= record_ids
         for activity_id in sorted(ids):
             get(f"/api/activities/{activity_id}/track")
 

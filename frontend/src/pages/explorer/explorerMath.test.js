@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  blockRing, boundsOf, circleRing, etaLabel, gapGeoJSON, linesGeoJSON, maxSquare, replayAt, replaySpan, squareGeoJSON, targetsGeoJSON, tileBounds, tilesGeoJSON,
+  blockRing, boundsOf, circleRing, etaLabel, gapGeoJSON, linesGeoJSON, maxSquare, periodRange, replayAt, routePeriods, replaySpan, squareGeoJSON, targetsGeoJSON, tileBounds, tilesGeoJSON,
 } from './explorerMath.js'
 
 describe('explorerMath', () => {
@@ -70,5 +70,13 @@ describe('explorerMath', () => {
     expect(july.tiles.filter(t => t.new).map(t => t.first_date)).toEqual(['2026-07-01'])
     expect(july.lines).toHaveLength(1)
     expect(replayAt(tiles, [], lines, '2026-08-01').square).toEqual({ size: 2, x: 0, y: 0 })
+  })
+
+  it('turns a year and month into a date range and lists periods with routes', () => {
+    expect(periodRange('all', 'all')).toBeNull()
+    expect(periodRange('2026', 'all')).toEqual({ since: '2026-01-01', until: '2026-12-31' })
+    expect(periodRange('2024', '2')).toEqual({ since: '2024-02-01', until: '2024-02-29' })
+    expect(routePeriods([{ date: '2025-03-02' }, { date: '2026-10-04' }, { date: '2026-07-01' }, { date: '2026-10-09' }, {}]))
+      .toEqual([{ year: '2026', months: [7, 10] }, { year: '2025', months: [3] }])
   })
 })
