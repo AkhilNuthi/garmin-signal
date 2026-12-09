@@ -1,8 +1,11 @@
 """The eval set stays runnable: every reference resolves on the demo athlete and scoring behaves."""
+import json
+
 import pytest
 
+from app.llm import memory
 from evals import generate, judge, reference
-from evals.run import CHECKS, TOOLSETS, check_of, compare_to, cost, load_items, matches, score, select, summarize, wilson
+from evals.run import CHECKS, TOOLSETS, check_of, compare_to, cost, load_items, matches, score, seed_memory, select, summarize, wilson
 
 ITEMS = load_items(None)
 
@@ -160,3 +163,15 @@ def test_summary_ci_repeats_and_baseline_diff():
     assert summary["pass_at_1_pct"] == 100.0 and summary["pass_all_k_pct"] == 50.0
     diff = compare_to({"items": [_row("a", True), _row("b", False)]}, [_row("a", False), _row("b", True)])
     assert "1 regressed, 1 improved" in diff and "regressed: a" in diff
+
+
+def test_evals_seed_memory_from_correct_dev_items(tmp_path):
+    rows = [{"split": "dev", "question": "Steps last week?", "scores": {"correct": True}, "grounding": {"verified": True},
+             "sources": [{"tool": "summarize_metric", "args": {"metric": "steps", "window": "last_week"}, "ok": True}]},
+            {"split": "dev", "question": "HRV last week?", "scores": {"correct": False}, "grounding": {"verified": True},
+             "sources": [{"tool": "summarize_metric", "args": {"metric": "hrv", "window": "last_week"}, "ok": True}]},
+            {"split": "heldout", "question": "Sleep last week?", "scores": {"correct": True}, "grounding": {"verified": True},
+             "sources": [{"tool": "summarize_metric", "args": {"metric": "sleep_score", "window": "last_week"}, "ok": True}]}]
+    results = tmp_path / "run.json"
+    results.write_text(json.dumps({"items": rows}), encoding="utf-8")
+    assert seed_memory(results) == 1 and memory.load()[0]["phrasings"] == ["Steps last week?"]
