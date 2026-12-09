@@ -76,7 +76,7 @@ Signal's AI runs on **your computer by default**, using [Ollama](https://ollama.
 
 Settings → AI assistants shows how much of the model is on the GPU (for example "100% GPU"). Signal picks a context size and answer length for the model's size (`qwen3:4b`, `8b`, `14b`, …); `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and `OLLAMA_TIMEOUT_S` in `.env` override them.
 
-**Which model for my computer?** `qwen3:8b` on an 8 GB NVIDIA GPU, `qwen3:4b` on a computer without one, `qwen3:14b` with 12–16 GB of VRAM. Details and the memory arithmetic: [docs/HARDWARE.md](docs/HARDWARE.md).
+**Which model for my computer?** `qwen3:8b` on an 8 GB NVIDIA GPU (85% correct on held-out evals, ~2.4 s per answer on an RTX 4060), `qwen3:14b` with 12–16 GB of VRAM (95% correct), and Claude (opt-in) on a computer without a capable GPU: `qwen3:4b` fits but got only 49% right. Benchmark, details and the memory arithmetic: [docs/HARDWARE.md](docs/HARDWARE.md).
 
 How it works, and how the models are evaluated: [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md) · [backend/evals](backend/evals/README.md).
 

@@ -11,10 +11,10 @@ Numbers are labelled:
 
 | Your computer | Model | Why | Expect |
 |---|---|---|---|
-| **CPU only, 16 GB RAM** | `qwen3:4b` | 2.5 GB of weights plus ~1.8 GB of context fit next to the OS, Docker and Signal. | **Estimate:** 5–15 tokens/s writing; the first question of a session spends tens of seconds reading the ~6k-token prompt. Usable, not snappy. |
-| **NVIDIA GPU, 8 GB** (e.g. RTX 4060, 3070, 2080) | `qwen3:8b` (default) | Fits entirely in VRAM at a 12k context, with flash attention and a q8 KV cache. | **Measured** (RTX 4060 laptop): p50 4.8 s per question, ~25 tokens/s (12 live questions, Nov 2026, see [AI_ARCHITECTURE.md](AI_ARCHITECTURE.md#speed)). |
+| **CPU only, 16 GB RAM** | Claude (opt-in), or `qwen3:4b` | 4B fits (2.5 GB of weights plus ~1 GB of context), but it got only 49% of held-out questions right (see below). | **Estimate** for 4B on CPU: 5–15 tokens/s, tens of seconds per question. **Measured** accuracy: 49%. Claude is the better choice here. |
+| **NVIDIA GPU, 8 GB** (e.g. RTX 4060, 3070, 2080) | `qwen3:8b` (default) | Fits entirely in VRAM at a 12k context, with flash attention and a q8 KV cache. | **Measured** (RTX 4060 laptop, Dec 2026): 85% correct, p50 2.4 s per question, ~40 tokens/s. |
 | **Apple Silicon, 16 GB+** (M1–M4) | `qwen3:8b`; `qwen3:14b` from 24 GB | Memory is shared; macOS lets the GPU use roughly two thirds to three quarters of it, so 16 GB gives ~11 GB for the model. | **Estimate:** 15–30 tokens/s for 8B on M-series Pro/Max chips, lower on base chips. |
-| **NVIDIA GPU, 12–16 GB** (e.g. RTX 4070, 4060 Ti 16 GB, 3080) | `qwen3:14b` | ~9.3 GB of weights plus ~1–2 GB of context; 12 GB needs the q8 KV cache, 16 GB is comfortable. | **Estimate:** better on multi-step questions than 8B, somewhat slower per token. Run the benchmark below to know. |
+| **NVIDIA GPU, 12–16 GB** (e.g. RTX 4070, 4060 Ti 16 GB, 3080) | `qwen3:14b` | ~9.3 GB of weights plus ~1–2 GB of context; 12 GB needs the q8 KV cache, 16 GB is comfortable. | **Measured** accuracy 95% (vs 85% for 8B). Speed on a 12–16 GB card is an **estimate**: fully on the GPU, a few seconds per question. On an 8 GB card it spills to the CPU and takes ~21 s. |
 | **Any computer** | Claude (opt-in) | No local model needed. Your questions and the numbers that answer them are sent to Anthropic; Settings and every answer say so. | Depends on the network; costs a little per question (see [evals](../backend/evals/README.md#scores)). |
 
 Whatever the tier, set `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` on the Ollama server ([how](../README.md#ai-features)). Settings → AI assistants shows how much of the model is on the GPU; below 100%, answers slow down several times.
@@ -62,17 +62,21 @@ Run the same evals across models on your machine:
 
 ```sh
 cd backend
-python -m evals.benchmark --models qwen3:4b,qwen3:8b,qwen3:14b --split dev --sample 60 --seed 1
+python -m evals.benchmark --models qwen3:4b,qwen3:8b,qwen3:14b --split heldout --sample 60 --seed 1
 ```
 
 It warms each model up, runs the evals, reads the GPU share from Ollama and VRAM from `nvidia-smi`, unloads it before the next, and writes `backend/evals/results/benchmark-<date>.md` and `.json`. Models that aren't downloaded are skipped.
 
-_To be filled in from a full run._
+**Measured** on 9 Dec 2026: RTX 4060 laptop (8 GB), Windows 11, Ollama 0.40.21 with flash attention and a q8_0 KV cache, 60 **held-out** questions (never used to tune the prompt), same sample for every model. Full report: [benchmark-20261209.md](../backend/evals/results/benchmark-20261209.md).
 
-| Model | Params · quant | n | Correct (95% CI) | Grounded | p50 | p95 | Writing tok/s | GPU share | Loaded size |
-|---|---|---|---|---|---|---|---|---|---|
-| qwen3:4b | | | | | | | | | |
-| qwen3:8b | | | | | | | | | |
-| qwen3:14b | | | | | | | | | |
+| Model | Params · quant | n | Correct (95% CI) | Grounded | Tool choice | p50 | p95 | Writing tok/s | GPU share | Loaded size |
+|---|---|---|---|---|---|---|---|---|---|---|
+| qwen3:4b | 4.0B · Q4_K_M | 60 | 49.2% (36.8–61.6) | 51.7% | 53.3% | 13.0 s | 24.6 s | 59.0 | 100% | 3.6 GB |
+| **qwen3:8b** | 8.2B · Q4_K_M | 60 | **84.7%** (73.5–91.8) | 98.3% | 100% | **2.4 s** | 7.1 s | 39.9 | 100% | 6.0 GB |
+| qwen3:14b | 14.8B · Q4_K_M | 60 | **94.9%** (86.1–98.3) | 96.7% | 100% | 20.9 s | 40.7 s | 5.4 | 58% | 10.6 GB |
 
-Smoke test (Dec 2026, RTX 4060 laptop, Ollama 0.40.21, qwen3:8b, **3 items only**, not a result): 3/3 correct and grounded, p50 1.6 s, 41 tokens/s, 100% GPU, 6.0 GB loaded.
+What it shows:
+
+- **qwen3:8b is the right default for an 8 GB GPU**: it fits entirely in VRAM, answers in about 2.4 s, and gets 85% right.
+- **qwen3:14b is the most accurate (95%)**, but on 8 GB only 58% of it fits on the GPU, so it is ~9× slower. On a 12–16 GB card it should fit fully and keep most of that accuracy at a usable speed (estimate).
+- **qwen3:4b is fast per token but not good enough** for tool use: it picks the wrong tool almost half the time, and the extra rounds make it slower per question than 8B. On a computer without a capable GPU, opt into Claude instead.
