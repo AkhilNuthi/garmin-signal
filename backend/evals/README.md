@@ -74,6 +74,15 @@ Set it up once: a masked `ANTHROPIC_API_KEY` CI variable and a pipeline schedule
 
 Every results file records `provider`, `model` and `prompt_version` in its summary (from the app when it defines a prompt version, else a hash of `app/llm/prompts/*.md`), so a score change can be traced to a model or prompt change.
 
+### Comparing models
+
+[`benchmark.py`](benchmark.py) runs the same items on several Ollama models, one after another, and adds speed and fit to the scores: p50/p95 latency after a warm-up, writing tokens/s, the share of the model in GPU memory (Ollama's `/api/ps`), VRAM (`nvidia-smi`) and the model's size. It writes `results/benchmark-<date>.json` and `.md`. See [docs/HARDWARE.md](../../docs/HARDWARE.md).
+
+```sh
+python -m evals.benchmark --models qwen3:4b,qwen3:8b,qwen3:14b --split dev --sample 60 --seed 1
+python -m evals.benchmark --models qwen3:8b --limit 3    # smoke test
+```
+
 ## Scores
 
 Each item's `check` decides what "correct" means:

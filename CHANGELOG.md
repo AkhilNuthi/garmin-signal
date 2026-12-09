@@ -17,6 +17,8 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 - **Model profiles:** context size, answer cap and timeout follow the model's size, so `qwen3:4b` and `qwen3:14b` work out of the box. `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and the new `OLLAMA_TIMEOUT_S` still override them.
 - **Eval gate:** `python -m evals.gate` fails when accuracy or grounding falls below a threshold or drops against a baseline (compared on shared items). A scheduled or manual `evals_gate` CI job runs it on a 30-item Claude Haiku sample.
 - **Offline eval test in CI:** a scripted provider answers golden items through the real agent loop, tools and grounding, with no model.
+- **Model benchmark:** `python -m evals.benchmark --models qwen3:4b,qwen3:8b,...` runs the evals on each local model and reports accuracy, grounding, p50/p95 latency, tokens/s, GPU share and VRAM as JSON and Markdown.
+- **docs/HARDWARE.md:** which local model to run on which computer (CPU only, 8 GB NVIDIA, Apple Silicon, 12–16 GB VRAM, or Claude), with the KV-cache memory arithmetic.
 
 ### Changed
 
