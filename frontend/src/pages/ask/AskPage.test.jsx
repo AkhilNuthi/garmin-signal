@@ -150,6 +150,17 @@ describe('AskPage', () => {
     expect(screen.queryByRole('button', { name: 'Good answer' })).toBeNull()
   })
 
+  it('shows how much memory the local model holds, linking to its settings', async () => {
+    renderPage({ provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local', loaded: true, size_bytes: 6_040_000_000 })
+    const pill = await screen.findByText('Local · qwen3:8b · 6.0 GB loaded')
+    expect(pill.closest('a').getAttribute('href')).toBe('/settings#assistant')
+  })
+
+  it('says when Ask is off', async () => {
+    renderPage({ provider: 'off', model: null, reachable: false, error: 'AI features are switched off.', privacy: null })
+    expect((await screen.findByText('Ask is off')).closest('a').getAttribute('href')).toBe('/settings#assistant')
+  })
+
   it('warns when answers are sent to Anthropic', async () => {
     renderPage({ provider: 'anthropic', model: 'claude-opus-5-5', reachable: true, error: null, privacy: 'sent_to_anthropic' })
     expect(await screen.findByText(/sent to Anthropic/)).toBeTruthy()

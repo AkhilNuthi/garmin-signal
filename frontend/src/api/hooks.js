@@ -156,6 +156,11 @@ export const useAiHealth = (days = 7) =>
 export const useSaveAnthropicKey = () =>
   useLiveMutation(key => request('/api/llm/anthropic-key', { method: 'PUT', body: { key } }), ['settings', 'llm'])
 export const useClearAnthropicKey = () => useLiveMutation(() => request('/api/llm/anthropic-key', { method: 'DELETE' }), ['settings', 'llm'])
+/** Free the local model's GPU memory now; the response is the fresh /api/llm/status. */
+export const useUnloadModel = () => {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: () => request('/api/llm/unload', { method: 'POST' }), onSuccess: data => client.setQueryData(keys.llmStatus, data) })
+}
 
 export const useAgentToken = enabled =>
   useQuery({ queryKey: keys.agentToken, queryFn: ({ signal }) => request('/api/agent/token', { signal }), enabled, staleTime: Infinity })

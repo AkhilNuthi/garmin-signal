@@ -190,3 +190,9 @@
 }
 
 .comment input { width: min(320px, 60vw); }
+
+.pillLink {
+  text-decoration: none;
+  color: inherit;
+  align-self: flex-start;
+}
