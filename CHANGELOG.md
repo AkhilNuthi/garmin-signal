@@ -4,6 +4,10 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+### Added
+
+- **Production readiness checklist** in `docs/AI_ARCHITECTURE.md`: grounding, evals, CI gate, versioning, observability, feedback, guards, privacy, cost and MCP security, each with where it lives in the code.
+
 ## [0.8.0] - 2026-11-29
 
 AI features that stay on your computer by default, plus weather context.
