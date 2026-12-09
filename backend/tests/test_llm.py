@@ -369,8 +369,12 @@ def test_thinking_models_run_with_thinking_off(monkeypatch):
         return FakeHTTP(200, {"message": {"role": "assistant", "content": "ok"}})
 
     monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
+    monkeypatch.delenv("OLLAMA_THINK", raising=False)
     OllamaProvider("qwen3:8b", "http://x").complete("s", "u")
-    assert bodies[0]["think"] is False
+    OllamaProvider("qwen3:4b", "http://x").complete("s", "u")
+    monkeypatch.setenv("OLLAMA_THINK", "0")
+    OllamaProvider("qwen3:4b", "http://x").complete("s", "u")
+    assert [b["think"] for b in bodies] == [False, True, False]
 
 
 def test_ask_records_where_the_time_went(frozen_today, tmp_path, monkeypatch):
@@ -452,16 +456,17 @@ def test_ollama_streams_text_and_tool_calls(monkeypatch):
 
 
 @pytest.mark.parametrize("model, profile, num_predict", [
-    ("qwen3:4b", "small", 600), ("qwen3:8b", "medium", 800), ("llama3:latest", "medium", 800),
-    ("qwen3:14b-q4_K_M", "large", 1000), ("qwen3:30b-a3b", "xl", 1000), ("hf.co/org/Qwen3-4B-GGUF:Q4_K_M", "small", 600),
+    ("qwen3:4b", "small", 2000), ("qwen3:8b", "medium", 800), ("llama3:latest", "medium", 800),
+    ("qwen3:14b-q4_K_M", "large", 1000), ("qwen3:30b-a3b", "xl", 1000), ("hf.co/org/Qwen3-4B-GGUF:Q4_K_M", "small", 2000),
 ])
 def test_model_profiles_follow_the_model_size(model, profile, num_predict, monkeypatch):
     from app.llm.ollama_provider import model_options
 
-    for name in ("OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT", "OLLAMA_TIMEOUT_S"):
+    for name in ("OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT", "OLLAMA_TIMEOUT_S", "OLLAMA_THINK"):
         monkeypatch.delenv(name, raising=False)
     options = model_options(model)
     assert options["profile"] == profile and options["num_predict"] == num_predict and options["num_ctx"] >= 12288
+    assert options["think"] is (profile == "small")  # small models reason as plain text unless thinking is on
 
 
 def test_env_overrides_beat_the_profile(monkeypatch):
