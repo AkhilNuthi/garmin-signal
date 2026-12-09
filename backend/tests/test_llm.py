@@ -83,20 +83,57 @@ def test_unrepaired_answer_is_marked_unverified(frozen_today):
     assert result["grounding"]["verified"] is False and result["grounding"]["unsupported"] == ["42"]
 
 
-def test_general_answer_is_rewritten_not_turned_into_a_data_lookup(frozen_today):
-    # "What does Body Battery mean?" once became a 97 s data dump: the repair told the model to call a tool.
-    provider = FakeProvider([
-        Turn(text="Body Battery is a 0 to 100 energy estimate; it drains by 5 an hour when stressed."),
-        call("get_recovery", {"days": 30}),  # the model reaches for data anyway: not allowed in this repair
-    ])
+def test_general_answer_keeps_its_numbers_and_is_labelled(frozen_today):
+    # General knowledge isn't rewritten or turned into a data lookup (that once became a 97 s data dump); it is labelled.
+    provider = FakeProvider([Turn(text="Body Battery is a 0 to 100 energy estimate; it drains by 5 an hour when stressed.")])
     result = agent.ask("What does body battery mean?", "demo", provider)
-    assert "Do not call tools" in provider.log[1][1] and len(provider.log) == 2
-    assert result["answer"].startswith("Body Battery is") and result["sources"] == []
+    assert len(provider.log) == 1 and result["answer"].startswith("Body Battery is") and result["sources"] == []
+    assert result["kind"] == "general" and result["grounding"]["general"] and not result["grounding"]["verified"]
+    assert "repaired" not in result["grounding"] and len(result["follow_ups"]) >= 2
+
+
+def test_data_question_answered_from_memory_is_nudged_to_look_it_up(frozen_today):
+    provider = FakeProvider([
+        Turn(text="Your HRV averaged about 60 ms last week."),
+        call("summarize_metric", {"metric": "steps", "window": "last_week"}),
+        Turn(text="You walked a little more than the week before."),
+    ])
+    result = agent.ask("How many steps did I take last week?", "demo", provider)
+    assert "answered without looking anything up" in provider.log[1][1] and "60" in provider.log[1][1]
+    assert result["kind"] == "data" and result["grounding"]["nudged"] and result["sources"][0]["tool"] == "summarize_metric"
+
+
+def test_general_question_with_numbers_is_not_nudged(frozen_today):
+    provider = FakeProvider([Turn(text="Zone 2 is roughly 60 to 70% of your maximum heart rate.")])
+    result = agent.ask("Explain zone 2 training", "demo", provider)
+    assert len(provider.log) == 1 and result["kind"] == "general" and "nudged" not in result["grounding"]
+
+
+def test_kind_comes_from_the_lookups_not_the_model():
+    ok = lambda tool: {"tool": tool, "args": {}, "ok": True}  # noqa: E731
+    assert agent.answer_kind([]) == "general"
+    assert agent.answer_kind([ok("lookup_science"), ok("convert")]) == "general"
+    assert agent.answer_kind([ok("get_today")]) == "data"
+    assert agent.answer_kind([ok("get_today"), ok("lookup_science")]) == "mixed"
+    assert agent.answer_kind([{"tool": "get_today", "args": {}, "ok": False}]) == "general"
+
+
+def test_follow_ups_carry_the_earlier_lookups(frozen_today):
+    provider = FakeProvider([call("summarize_metric", {"metric": "steps", "window": "week_before_last"}), Turn(text="Fewer steps.")])
+    history = [{"role": "user", "text": "How many steps did I take last week?"},
+               {"role": "assistant", "text": "You took 84,000 steps." + " More." * 300,
+                "sources": [{"tool": "summarize_metric", "args": {"metric": "steps", "window": "last_week"}}]}]
+    agent.ask("and the week before?", "demo", provider, history)
+    message = provider.log[0][1]
+    assert "Q: How many steps did I take last week?" in message
+    assert "(looked up: summarize_metric(metric=steps, window=last_week))" in message
+    assert len(message.split("A: ")[1].split(chr(10))[0]) <= agent.HISTORY_CHARS + 6  # long answers are clipped
 
 
 def test_repair_that_is_worse_keeps_the_original(frozen_today):
-    provider = FakeProvider([Turn(text="You ran 42 km."), Turn(text="You ran 42 km in 3 runs of 14 km.")])
-    assert agent.ask("How far did I run?", "demo", provider)["answer"] == "You ran 42 km."
+    provider = FakeProvider([call("summarize_metric", {"metric": "steps", "window": "last_week"}), Turn(text="You walked 42 km."),
+                             Turn(text="You walked 42 km in 3 walks of 14 km.")])
+    assert agent.ask("How far did I walk?", "demo", provider)["answer"] == "You walked 42 km."
 
 
 def test_large_tool_results_are_trimmed_to_fit_the_context():
@@ -233,6 +270,17 @@ def test_ask_endpoint_answers_with_the_configured_provider(client, frozen_today,
     monkeypatch.setattr(routes_ask, "get_provider", lambda: provider)
     data = client.post("/api/ask?mode=demo", json={"question": "Steps this week?"}).json()
     assert data["provider"] == "fake" and data["sources"][0]["tool"] == "summarize_metric" and data["grounding"]["verified"]
+
+
+def test_ask_accepts_earlier_lookups_in_history_but_bounds_them(client, frozen_today, monkeypatch):
+    provider = FakeProvider([Turn(text="Sure.")])
+    monkeypatch.setattr(routes_ask, "get_provider", lambda: provider)
+    item = {"role": "assistant", "text": "12 km", "sources": [{"tool": "summarize_metric", "args": {"metric": "run_km", "window": "last_week"}}]}
+    assert client.post("/api/ask", json={"question": "and before?", "history": [item]}).status_code == 200
+    assert "summarize_metric(metric=run_km, window=last_week)" in provider.log[0][1]
+    huge = {**item, "sources": [{"tool": "x", "args": {"a": "y" * 200}}]}
+    assert client.post("/api/ask", json={"question": "q", "history": [huge]}).status_code == 422
+    assert client.post("/api/ask", json={"question": "q", "history": [item] * 13}).status_code == 422
 
 
 def test_ask_is_503_when_switched_off(client, monkeypatch):

@@ -60,3 +60,36 @@ def test_agent_answers_small_talk_instantly(frozen_today):
     events = []
     result = agent.ask("hi", "demo", NoModel(), on_event=events.append)
     assert result["route"] == "small_talk" and "sleep" in result["answer"] and events[0]["type"] == "text"
+
+
+@pytest.mark.parametrize("text", ["who are you?", "What can you do?", "help"])
+def test_who_are_you_gets_a_capability_overview(text):
+    reply = router.route(text).reply
+    assert reply == router.CAPABILITIES and "general knowledge" in reply and "- **" in reply
+
+
+@pytest.mark.parametrize(("text", "about_data"), [
+    ("How is my HRV?", True), ("How did I sleep?", True), ("HRV last week?", True), ("steps on Sunday", True),
+    ("What is HRV?", False), ("Explain zone 2", False), ("How should I taper for a 10K?", False), ("What's a good resting heart rate?", False),
+])
+def test_questions_about_the_persons_own_data_are_marked(text, about_data):
+    assert router.route(text).about_data is about_data
+
+
+def test_a_short_follow_up_inherits_about_data():
+    history = [{"role": "user", "text": "How far did I run last week?"}, {"role": "assistant", "text": "12 km"}]
+    assert router.route("and the week before?", history).about_data
+    assert not router.route("and the week before?").about_data
+
+
+def test_follow_up_suggestions_are_deterministic_and_relevant():
+    from app.llm import followups
+
+    sources = [{"tool": "summarize_metric", "args": {"metric": "steps", "window": "last_week"}, "ok": True}]
+    out = followups.suggest("How many steps last week?", ["steps"], sources, "data")
+    assert out[0] == "And the week before?" and "How has my steps changed over the last 90 days?" in out and len(out) == 3
+    assert out == followups.suggest("How many steps last week?", ["steps"], sources, "data")
+    general = followups.suggest("What is HRV?", ["recovery", "research"], [], "general")
+    assert general[0] == followups.MINE["recovery"] and len(general) == 3
+    assert "Does heat slow me down?" not in followups.suggest("Does heat slow me down?", ["weather"], [], "data")
+    assert len(followups.suggest("Tell me something", [], [], "general")) == 3

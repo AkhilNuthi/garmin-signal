@@ -140,3 +140,24 @@
 
 /* The first draft stays visible while its numbers are re-checked. */
 .draft { opacity: 0.55; }
+
+.followUps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.markdown ol {
+  display: grid;
+  gap: 4px;
+  padding-left: 20px;
+}
+
+.markdown code {
+  font: 12px var(--font-mono, monospace);
+  background: var(--surface-sunken);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
+.markdown a { color: var(--accent-strong); }

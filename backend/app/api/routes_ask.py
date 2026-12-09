@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from .. import config, settings_store
 from ..database import connection
@@ -27,14 +27,31 @@ Mode = Annotated[Literal["demo", "live"], Query()]
 OFF_DETAIL = "AI features are switched off. Turn them on in Settings → AI assistants."
 
 
+Scalar = str | int | float | bool | None
+
+
+class HistorySource(BaseModel):
+    """A lookup an earlier answer made, so follow-ups ("and the week before?") can repeat it with new dates."""
+    tool: str = Field(max_length=60)
+    args: dict[str, Scalar] = Field(default_factory=dict)
+
+    @field_validator("args")
+    @classmethod
+    def _small(cls, args: dict[str, Scalar]) -> dict[str, Scalar]:
+        if len(args) > 10 or any(len(k) > 40 or (isinstance(v, str) and len(v) > 80) for k, v in args.items()):
+            raise ValueError("too many or too long arguments")
+        return args
+
+
 class HistoryItem(BaseModel):
     role: Literal["user", "assistant"]
     text: str = Field(max_length=2000)
+    sources: list[HistorySource] = Field(default_factory=list, max_length=8)
 
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=500)
-    history: list[HistoryItem] = Field(default_factory=list, max_length=6)
+    history: list[HistoryItem] = Field(default_factory=list, max_length=12)  # 6 questions and answers; the agent uses the last 8
 
 
 class KeyRequest(BaseModel):

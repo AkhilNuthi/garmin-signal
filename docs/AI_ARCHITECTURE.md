@@ -71,7 +71,18 @@ Writing the answer is now about 80% of the time, so the next gains are: streamin
 - **Unit conversions:** the evidence set is expanded with seconds → minutes/hours, metres → km, speed → pace and km/h, and fractions → %.
 - **Match:** a number is supported if some evidence value rounds to it at the answer's precision, or is within 1%.
 
-If anything is unsupported, the model gets **one repair turn** listing the offending numbers. The response reports `grounding.verified`, and the UI shows "Numbers verified" or "Some numbers unverified".
+If a **data answer** has anything unsupported, the model gets **one repair turn** listing the offending numbers. The response reports `grounding.verified`, and the UI shows "Numbers verified" or "Some numbers unverified".
+
+## Conversation
+
+Ask Signal answers general questions as well as questions about your data, and says which is which.
+
+- **Kind, decided by code.** `kind` is `"general"` when no data tool returned a result (only `lookup_science` or `convert`, or none), `"mixed"` when data tools and `lookup_science` were both used, otherwise `"data"`. The model never labels its own answer. A general answer may contain numbers ("zone 2 is roughly 60–70% of max heart rate"): they are still checked, but reported with `grounding.general: true` instead of being stripped by a repair turn, and the UI shows "General knowledge — not from your data" instead of the verified badge.
+- **Data questions must use tools.** The prompt says so, and `router.py` backs it up: a question that says "my / me / I slept…", or names a data topic with a time ("HRV last week"), is marked `about_data`. If such a question is answered with unsupported numbers and no data tool, the model gets one **nudge** turn: look it up, or repeat the answer if it really is general. The response then carries `grounding.nudged: true`.
+- **Follow-ups.** The client sends up to 6 earlier questions and answers, each answer with the lookups it made (tool and scalar arguments). The last 8 items go into the question message, answers clipped to 600 characters, with lines like `(looked up: summarize_metric(metric=steps, window=last_week))`, so "and the week before?" repeats the same lookup with new dates. Earlier numbers are never treated as evidence: they must be looked up again.
+- **Suggested follow-ups.** `follow_ups` holds 2–3 questions from `llm/followups.py`, chosen without a model call from the first metric lookup's window ("And the week before?"), the question's topics, and, after a general answer, the matching question about your own data.
+- **Style.** Concise by default, longer when explaining; markdown (bold, short lists, inline code, links) is rendered by a small renderer that never injects HTML and links only `http(s)` URLs.
+- **Small talk** ("hi", "thanks", "what can you do?") is still answered by the router without the model; "who are you / what can you do / help" gets a short capability overview.
 
 The weekly report applies the same check against its facts JSON. If the model invents numbers twice, the deterministic template is stored instead, so a report is never wrong because of the model.
 
