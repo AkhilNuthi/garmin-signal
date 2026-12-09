@@ -13,6 +13,13 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 - **Answer feedback:** thumbs up / down (with an optional comment) on every Ask answer, saved with its question, answer, model and prompt version to `logs/ask_feedback.jsonl` (`POST /api/ask/feedback`). Every answer and timings line now has an `answer_id`. `scripts/feedback_to_evals.py` turns thumbs-down answers into draft eval items for review.
 - **Adversarial evals:** `evals/adversarial.jsonl` plants prompt injections in journal notes, tags and a workout name for one question at a time (`python -m evals.run --adversarial`).
 - **AI health** in Settings (`GET /api/ai/health`): questions, p50/p95 latency, verified and repair rates, writing speed (tokens/s) and thumbs up/down over 7, 30 or 90 days, by model and by prompt version, with the latest thumbs-down questions. Computed from Ask Signal's local logs.
+- **GPU share of the local model** in Settings → AI assistants ("100% GPU"), from Ollama's `/api/ps`, with a hint when part of it runs on the CPU.
+- **Model profiles:** context size, answer cap and timeout follow the model's size, so `qwen3:4b` and `qwen3:14b` work out of the box. `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and the new `OLLAMA_TIMEOUT_S` still override them.
+
+### Changed
+
+- Clearer setup messages when Ollama isn't running or the model isn't downloaded, with the exact command to run.
+- The bundled `ollama` Compose service runs with flash attention and a q8_0 KV cache. The README explains how to set both on your own Ollama.
 
 ### Security
 

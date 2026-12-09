@@ -60,7 +60,26 @@ Three fixes, in order of effect:
 2. **Smaller tool definitions.** The metric list was repeated in 10 tool schemas. It now lives once, in `summarize_metric`, and the tools prompt went from ~7,200 to ~5,100 tokens.
 3. **Fit the model on the GPU.** At a 16k context the 8B model ran 20% on CPU. At 12k (`OLLAMA_NUM_CTX`) it's 13%. `keep_alive` is 30 minutes so the model isn't reloaded between questions. When Signal starts it warms the model in the background (`llm/warmup.py`, off with `OLLAMA_WARMUP=0`): one request with the real system prompt, tools and `num_ctx`, so the first question skips the 10+ second cold load. Greetings and thanks are answered by `llm/router.py` without calling the model. It can also send only the tools a question's topic needs (`ASK_NARROW_TOOLS=1`), but this is off: measured on qwen3:8b it was ~1 s slower, because a changing tool list breaks Ollama's cached prompt prefix.
 
-Writing the answer is now about 80% of the time, so the next gains are: streaming the answer into the page, Ollama's flash attention with a q8 KV cache (`OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, set on the Ollama server) to fit fully on the GPU, or a smaller model.
+Writing the answer is now about 80% of the time, so the next gains are: streaming the answer into the page (done), keeping the whole model on the GPU, or a smaller model.
+
+### Tuning Ollama
+
+**Flash attention and a q8 KV cache** are Ollama *server* settings, so Signal can't set them per request: `OLLAMA_FLASH_ATTENTION=1` and `OLLAMA_KV_CACHE_TYPE=q8_0` in the environment of the Ollama process, then restart it (per-OS commands in the [README](../README.md#ai-features)). The bundled `ollama` service in `docker-compose.yml` sets both. An 8-bit KV cache roughly halves the context's memory (qwen3:8b at 12k tokens: 36 layers × 8 KV heads × 128 dims × 2 (K and V) × 12,288 tokens ≈ 1.8 GB at fp16, ≈ 0.96 GB at q8_0) at a small precision cost; it only takes effect with flash attention on. Not yet benchmarked on Signal's evals.
+
+**GPU share.** `GET /api/llm/status` reads Ollama's `/api/ps` and reports `gpu_percent` (`size_vram / size` of the loaded model), shown in Settings as "100% GPU". Below 100%, layers run on the CPU and generation slows several-fold; the status then carries a `gpu_hint` with the fixes. On the RTX 4060 (8 GB) qwen3:8b at 12k context reports 100% (5.96 GB).
+
+**Clear failures.** When Ollama isn't running, the status and Ask's 503 say how to start it (`ollama serve` or the app; in Docker, `--profile local-ai`). When the model isn't pulled, they give the exact `ollama pull <model>` (and the `docker compose exec` form) and list the models that are.
+
+**Model profiles** (`ollama_provider.PROFILES`). The size in the model tag picks the settings; `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and `OLLAMA_TIMEOUT_S` override them:
+
+| Profile | Models | `num_ctx` | `num_predict` | Timeout | Why |
+|---|---|---|---|---|---|
+| small (≤ 5B) | qwen3:4b, qwen3:1.7b | 12,288 | 600 | 300 s | Usually on a CPU, where writing is slow: a shorter cap and more time. |
+| medium (≤ 10B) | qwen3:8b, llama3.1:8b, tags without a size | 12,288 | 800 | 180 s | Measured default on an 8 GB GPU. |
+| large (≤ 20B) | qwen3:14b | 12,288 | 1,000 | 240 s | Fits 12–16 GB of VRAM; the context stays at 12k so the KV cache doesn't push it off a 12 GB card. |
+| xl (> 20B) | qwen3:30b, qwen3:32b | 16,384 | 1,000 | 300 s | Assumes a 24 GB GPU. |
+
+The context doesn't go below 12k for any model: the system prompt and tool definitions alone are ~6k tokens and a multi-round question reaches ~9k.
 
 ## Grounding
 
