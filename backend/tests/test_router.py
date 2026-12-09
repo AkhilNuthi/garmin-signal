@@ -93,3 +93,14 @@ def test_follow_up_suggestions_are_deterministic_and_relevant():
     assert general[0] == followups.MINE["recovery"] and len(general) == 3
     assert "Does heat slow me down?" not in followups.suggest("Does heat slow me down?", ["weather"], [], "data")
     assert len(followups.suggest("Tell me something", [], [], "general")) == 3
+
+
+def test_follow_ups_never_repeat_a_question_already_asked():
+    from app.llm import followups
+
+    longer = followups.suggest("What was my longest run in the last 90 days, and how fast was it?", ["training"], [], "data")
+    assert "What was my longest run in the last 90 days?" not in longer  # same question, more words
+    earlier = followups.suggest("How was my training load?", ["training"], [], "data", earlier=["How many km did I run this month?"])
+    assert "How many km did I run this month?" not in earlier and len(earlier) == 3
+    # a different window is a different question
+    assert "How many km did I run this month?" in followups.suggest("How many km did I run last month?", ["training"], [], "data")
