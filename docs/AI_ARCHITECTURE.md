@@ -42,7 +42,7 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 
 ## Speed
 
-Every question writes one line to `backend/logs/ask_timings.jsonl`: each model call (wall time, tokens, and Ollama's own load / prompt / generate split) and each tool call (time and result size). `python scripts/ask_timings.py` (from `backend/`) summarises it; `--last N` and `--slowest N` narrow it down.
+Every question writes one line to `backend/logs/ask_timings.jsonl`: each model call (wall time, tokens, and Ollama's own load / prompt / generate split) and each tool call (time and result size). Each line also carries `model`, `provider` and `prompt_version`: the first 12 hex characters of a SHA-256 over the system prompt and every tool's name, description and schema. Any edit to what the model is told changes it, so answers, feedback and eval runs (`summary.prompt_version` in each results file) can be traced to the exact prompt behind them. `python scripts/ask_timings.py` (from `backend/`) summarises it; `--last N` and `--slowest N` narrow it down.
 
 What it showed on an RTX 4060 laptop (8 GB), 12 live questions:
 
