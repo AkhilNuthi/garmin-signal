@@ -40,6 +40,36 @@ evals_claude:
     paths: [backend/evals/results/]
     expire_in: 30 days
 
+# Eval gate: Claude Haiku answers a fixed 30-item dev sample; the job fails if accuracy or grounding drops.
+# Runs on a pipeline schedule (CI/CD → Schedules, e.g. nightly) and on demand from any pipeline. Needs a masked
+# ANTHROPIC_API_KEY. Tune with CI variables: EVAL_MIN_CORRECT, EVAL_MIN_GROUNDED, EVAL_BASELINE (a committed
+# results JSON from the same model, compared on shared items) and EVAL_MAX_DROP. A few cents a run.
+evals_gate:
+  stage: test
+  image: python:3.12-slim
+  variables:
+    EVAL_MIN_CORRECT: "80"
+    EVAL_MIN_GROUNDED: "95"
+    EVAL_MAX_DROP: "5"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "web"
+      when: manual
+      allow_failure: true
+  script:
+    - test -n "$ANTHROPIC_API_KEY" || { echo "Set a masked ANTHROPIC_API_KEY CI variable."; exit 1; }
+    - cd backend
+    - pip install -r requirements.txt
+    - python -m evals.run --provider anthropic --model claude-haiku-5-5 --split dev --sample 30 --seed 1 --out evals/results/ci-gate.json
+    - >
+      python -m evals.gate evals/results/ci-gate.json
+      --min-correct "$EVAL_MIN_CORRECT" --min-grounded "$EVAL_MIN_GROUNDED" --max-drop "$EVAL_MAX_DROP" --max-errors 1
+      ${EVAL_BASELINE:+--baseline "$EVAL_BASELINE"}
+  artifacts:
+    when: always
+    paths: [backend/evals/results/ci-gate.json]
+    expire_in: 30 days
+
 frontend_check:
   stage: test
   image: node:22-alpine

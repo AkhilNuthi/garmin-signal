@@ -15,6 +15,8 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 - **AI health** in Settings (`GET /api/ai/health`): questions, p50/p95 latency, verified and repair rates, writing speed (tokens/s) and thumbs up/down over 7, 30 or 90 days, by model and by prompt version, with the latest thumbs-down questions. Computed from Ask Signal's local logs.
 - **GPU share of the local model** in Settings → AI assistants ("100% GPU"), from Ollama's `/api/ps`, with a hint when part of it runs on the CPU.
 - **Model profiles:** context size, answer cap and timeout follow the model's size, so `qwen3:4b` and `qwen3:14b` work out of the box. `OLLAMA_NUM_CTX`, `OLLAMA_NUM_PREDICT` and the new `OLLAMA_TIMEOUT_S` still override them.
+- **Eval gate:** `python -m evals.gate` fails when accuracy or grounding falls below a threshold or drops against a baseline (compared on shared items). A scheduled or manual `evals_gate` CI job runs it on a 30-item Claude Haiku sample.
+- **Offline eval test in CI:** a scripted provider answers golden items through the real agent loop, tools and grounding, with no model.
 
 ### Changed
 

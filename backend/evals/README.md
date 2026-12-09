@@ -60,6 +60,20 @@ python -m evals.generate            # rebuild generated.jsonl after editing temp
 
 Each run writes `results/<provider>-<model>-<date>.json` (per-item answers, tools, scores, judge verdicts and tokens) and prints a summary. The Correct score comes with a 95% confidence interval (Wilson), so a 2-point change on 25 sampled items isn't mistaken for progress.
 
+### In CI
+
+- **Offline, every pipeline:** [`tests/test_eval_offline.py`](../tests/test_eval_offline.py) runs a handful of golden items through the real agent loop, tools and grounding with a scripted provider (no model, deterministic, under a second). It checks that the expected tools are offered and called, that a correct answer scores as correct and grounded, that an invented number fails grounding, and that a right-number-wrong-window answer is caught by the evals. It runs with the normal `pytest`.
+- **Gate, scheduled or manual:** the `evals_gate` job asks Claude Haiku a fixed 30-item dev sample (`--sample 30 --seed 1`) and runs [`gate.py`](gate.py), which exits non-zero when Correct or Grounded is below a threshold, or Correct is more than `--max-drop` points below a baseline **on the items both runs share**:
+
+```sh
+python -m evals.gate results/<run>.json --min-correct 80 --min-grounded 95
+python -m evals.gate results/<run>.json --min-correct 80 --baseline results/<earlier>.json --max-drop 5
+```
+
+Set it up once: a masked `ANTHROPIC_API_KEY` CI variable and a pipeline schedule (CI/CD → Schedules). Thresholds come from `EVAL_MIN_CORRECT`, `EVAL_MIN_GROUNDED` and `EVAL_MAX_DROP`. After the first green run, commit its results file and point `EVAL_BASELINE` at it, so later runs are compared with the same model.
+
+Every results file records `provider`, `model` and `prompt_version` in its summary (from the app when it defines a prompt version, else a hash of `app/llm/prompts/*.md`), so a score change can be traced to a model or prompt change.
+
 ## Scores
 
 Each item's `check` decides what "correct" means:
