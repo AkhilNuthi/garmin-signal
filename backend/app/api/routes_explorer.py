@@ -34,7 +34,7 @@ def explorer_summary(source: Source) -> dict[str, Any]:
 
 @router.get("/explorer/tiles")
 def explorer_tiles(source: Source) -> dict[str, Any]:
-    return explorer.tiles_view(source.explorer(), today=clock.today())
+    return explorer.tiles_view(source.explorer(), today=clock.today(), zones=source.privacy_zones())
 
 
 @router.get("/explorer/heatmap")

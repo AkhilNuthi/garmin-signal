@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModeProvider } from '../../app/providers/ModeProvider.jsx'
 import { ToastProvider } from '../../app/providers/ToastProvider.jsx'
 import { RouteSketch } from '../../components/activity/RouteSketch.jsx'
+import { writePref } from '../../lib/storage.js'
 import { useNewGroundToast } from '../today/useNewGroundToast.js'
 import ExplorerPage from './ExplorerPage.jsx'
 
@@ -31,11 +32,11 @@ function wrap(ui, initial = '/explorer') {
   )
 }
 
-function stubApi(summary = SUMMARY) {
+function stubApi(summary = SUMMARY, zones = []) {
   vi.stubGlobal('fetch', vi.fn(async url => {
-    if (url.startsWith('/api/explorer/tiles')) return json({ zoom: 14, tiles: [{ x: 1, y: 2, first_date: '2026-11-16', visits: 1, cluster: false, new: true }], max_square: null, gap: null })
+    if (url.startsWith('/api/explorer/tiles')) return json({ zoom: 14, tiles: [{ x: 1, y: 2, first_date: '2026-11-16', visits: 1, cluster: false, new: true }], hidden: zones.length ? 2 : 0, max_square: null, gap: null })
     if (url.startsWith('/api/explorer/heatmap')) return json({ count: 1, lines: [{ activity_id: 'a1', sport: 'Run', coords: [[8.5, 47.4], [8.6, 47.4]] }] })
-    if (url.startsWith('/api/explorer/privacy-zones')) return json([])
+    if (url.startsWith('/api/explorer/privacy-zones')) return json(zones)
     if (url.startsWith('/api/explorer')) return json(summary)
     return json({})
   }))
@@ -55,6 +56,15 @@ describe('ExplorerPage', () => {
     expect(screen.getByText('Morning run')).toBeTruthy()
     expect(screen.getByText(/≈ 6 weeks at your 8-week pace/)).toBeTruthy()
     expect((await screen.findByTestId('map')).dataset.tiles).toBe('1')
+  })
+
+  it('explains privacy zones and says how many tiles they hide', async () => {
+    stubApi(SUMMARY, [{ zone_id: 1, lat: 47.4, lon: 8.5, radius_m: 500, label: 'Home' }])
+    writePref('signal.mode', 'live')
+    wrap(<ExplorerPage />)
+    expect(await screen.findByText(/2 tiles are hidden by privacy zones/)).toBeTruthy()
+    expect(screen.getByText(/tiles it touches are hidden \(they still count\)/)).toBeTruthy()
+    expect(screen.getByText('Home · 500 m')).toBeTruthy()
   })
 
   it('explains an empty explorer', async () => {

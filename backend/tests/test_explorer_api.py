@@ -1,5 +1,6 @@
 from app import database, repository, settings_store
 from app.services import explorer, tracks
+from app.services import tiles as T
 from tests.test_auth import enable, stranger
 from tests.test_tracks import seed
 
@@ -58,7 +59,7 @@ def test_live_explorer_late_older_track_takes_first_visit(client, frozen_today):
     assert today["explorer_latest"] is None  # the only new ground (Nov 10) is older than 7 days
 
 
-def test_privacy_zone_hides_geometry_not_tiles(client, frozen_today):
+def test_privacy_zone_hides_geometry_and_tiles_but_not_counts(client, frozen_today):
     seed([(1, 10, "running", True)])
     put_track("1", [(47.40 + i * 0.0005, 8.50) for i in range(100)])
     before = client.get("/api/explorer", params={"mode": "live"}).json()["totals"]["tiles"]
@@ -70,6 +71,10 @@ def test_privacy_zone_hides_geometry_not_tiles(client, frozen_today):
     heat = client.get("/api/explorer/heatmap", params={"mode": "live"}).json()["lines"]
     assert all(lat > 47.4044 for line in heat for _, lat in line["coords"])
     assert client.get("/api/explorer", params={"mode": "live"}).json()["totals"]["tiles"] == before
+    shown = client.get("/api/explorer/tiles", params={"mode": "live"}).json()
+    home = tuple(int(v) for v in T.to_tile_f(47.40, 8.50))
+    assert shown["hidden"] >= 1 and len(shown["tiles"]) + shown["hidden"] == before
+    assert home not in {(t["x"], t["y"]) for t in shown["tiles"]}
     zone_id = created.json()["zone_id"]
     assert client.delete(f"/api/explorer/privacy-zones/{zone_id}").status_code == 204
     assert client.delete(f"/api/explorer/privacy-zones/{zone_id}").status_code == 404
@@ -94,3 +99,15 @@ def test_ml_export_has_explorer_counts_and_no_geometry(client, frozen_today):
     assert client.get("/api/today", params={"mode": "live"}).json()["explorer_latest"]["activity_id"] == "2"
     enable(client)
     assert stranger().get("/api/explorer/tiles", headers=auth, params={"mode": "live"}).status_code == 401
+
+
+def test_tile_in_zone_uses_the_nearest_point_of_the_tile():
+    x, y = (int(v) for v in T.to_tile_f(47.40, 8.50))
+    west, south, east, north = T.tile_bounds(x, y)
+    assert explorer.tile_in_zone((x, y), [{"lat": 47.40, "lon": 8.50, "radius_m": 100}])
+    # A zone centred 300 m east of the tile's east edge reaches in only with a radius above 300 m.
+    lon = east + 300 / (111_320 * 0.677)
+    mid = (south + north) / 2
+    assert not explorer.tile_in_zone((x, y), [{"lat": mid, "lon": lon, "radius_m": 250}])
+    assert explorer.tile_in_zone((x, y), [{"lat": mid, "lon": lon, "radius_m": 350}])
+    assert not explorer.tile_in_zone((x, y), [])
