@@ -9,6 +9,7 @@ import { Button, Card, CardHeader, ErrorState, Field, Pill, Segmented, Skeleton,
 import { todayISO } from '../../lib/dates.js'
 import { browserTimezone, timezoneOptions } from '../../lib/timezones.js'
 import { formatDate, formatKm, formatNumber, formatTimeAgo } from '../../lib/format.js'
+import { AiHealthCard } from './AiHealthCard.jsx'
 import { AssistantCard } from './AssistantCard.jsx'
 import { ForecastsCard } from './ForecastsCard.jsx'
 import page from '../page.module.css'
@@ -43,6 +44,7 @@ export default function SettingsPage() {
             <SyncCard settings={settings.data} />
             <ScheduleCard settings={settings.data} />
             <AssistantCard settings={settings.data} />
+            <AiHealthCard />
           </div>
           <div className={page.stackLg}>
             <ExpeditionCard settings={settings.data} />
