@@ -469,6 +469,36 @@ def test_model_profiles_follow_the_model_size(model, profile, num_predict, monke
     assert options["think"] is (profile == "small")  # small models reason as plain text unless thinking is on
 
 
+@pytest.mark.parametrize("model, size, profile", [
+    ("gemma3:270m", None, "tiny"), ("qwen3:0.6b", None, "tiny"), ("signal-ask:0.1", "268.10M", "tiny"),
+    ("signal-ask:0.1", "8.2B", "medium"), ("signal-ask:0.1", None, "medium"), ("qwen3:8b", "268.10M", "tiny"),
+])
+def test_tiny_models_get_the_tiny_profile_from_tag_or_parameter_size(model, size, profile, monkeypatch):
+    from app.llm.ollama_provider import model_options
+
+    for name in ("OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT", "OLLAMA_TIMEOUT_S", "OLLAMA_THINK", "OLLAMA_NUM_BATCH"):
+        monkeypatch.delenv(name, raising=False)
+    options = model_options(model, size)
+    assert options["profile"] == profile
+    if profile == "tiny":
+        assert options["num_ctx"] == 2048 and options["think"] is False and options["num_batch"] == 256
+
+
+def test_a_custom_tag_is_sized_from_api_show(monkeypatch):
+    from app.llm import ollama_provider
+
+    monkeypatch.setattr(ollama_provider, "_SHOWN", {})
+    calls = []
+
+    def post(url, json, timeout, **kw):
+        calls.append(url)
+        return FakeHTTP(200, {"capabilities": ["completion"], "details": {"parameter_size": "268.10M"}})
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
+    provider = OllamaProvider("signal-ask:0.1", "http://ollama")
+    assert provider.tiny and provider.base_body(0)["options"]["num_batch"] == 256
+    assert provider.capabilities() == ["completion"] and len(calls) == 1  # /api/show is asked once
+
+
 def test_env_overrides_beat_the_profile(monkeypatch):
     monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
     monkeypatch.setenv("OLLAMA_NUM_PREDICT", "300")
