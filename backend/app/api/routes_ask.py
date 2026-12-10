@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import config, settings_store
 from ..database import connection
-from ..llm import agent, feedback, memory, ollama_provider
+from ..llm import engine, feedback, memory, ollama_provider
 from ..llm.anthropic_provider import verify_key
 from ..llm.base import Provider, ProviderUnavailable
 from ..llm.factory import get_provider
@@ -86,7 +86,7 @@ def _acquire() -> None:
 def _ask(payload: AskRequest, mode: str) -> dict[str, Any]:
     _acquire()
     try:
-        return agent.ask(payload.question.strip(), mode, _provider(), [h.model_dump() for h in payload.history],
+        return engine.ask(payload.question.strip(), mode, _provider(), [h.model_dump() for h in payload.history],
                          hint=payload.hint, retry_of=payload.retry_of)
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -105,7 +105,7 @@ def _stream(payload: AskRequest, mode: str) -> Iterator[str]:
     def work() -> None:
         try:
             provider = get_provider()
-            result = agent.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history], events.put,
+            result = engine.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history], events.put,
                                hint=payload.hint, retry_of=payload.retry_of)
             events.put({"type": "done", "result": result})
         except ProviderUnavailable as exc:
