@@ -130,3 +130,16 @@ def test_auto_picks_compact_only_for_tiny_models(monkeypatch):
     assert engine.choose(Big(), "compact") == "compact" and engine.choose(object(), "compact") == "agent"
     monkeypatch.setenv("ASK_ENGINE", "agent")
     assert engine.choose(Planner({})) == "agent"
+
+
+@pytest.mark.parametrize("token, expected", [
+    ("sunday", "2026-11-15"), ("last_tuesday", "2026-11-10"), ("3_days_ago", "2026-11-14"), ("september", "2026-09"),
+    ("december", "2025-12"), ("last_8_weeks", "last_56_days"), ("last night", "today"), ("2026-10", "2026-10"),
+])
+def test_relative_windows_are_resolved_in_code(token, expected, eval_today):
+    assert plan.normalize_window(token) == expected
+
+
+def test_this_year_becomes_start_and_end(eval_today):
+    call = plan.calls_for({"kind": "data", "calls": [{"tool": "summarize_metric", "metric": "steps", "window": "this_year"}]}).calls[0]
+    assert call.args["start"] == "2026-01-01" and call.args["end"] == "2026-11-17" and call.slots["window"] is None

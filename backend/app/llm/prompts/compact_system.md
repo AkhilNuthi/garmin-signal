@@ -24,8 +24,8 @@ Tools and their fields:
 - lookup_science: query. Research on a topic.
 
 metric: hrv_ms, resting_hr, sleep_score, sleep_hours, deep_sleep_hours, rem_sleep_hours, light_sleep_hours, awake_hours, bedtime, wake_time, body_battery, stress, spo2, respiration, vo2max, steps, step_km, floors, intensity_minutes, calories_burned, active_calories_burned, training_load, active_minutes, activity_count, run_km, distance_km, activity_avg_hr, pace_s_per_km, mood, energy.
-window: today, yesterday, this_week, last_week, week_before_last, this_month, last_month, last_N_days (last_14_days), YYYY-MM (a month), or YYYY-MM-DD (one day). Work dates out from today's date.
-"last night" means today's sleep. A weekday means the most recent one before today.
+window: today, yesterday, this_week, last_week, week_before_last, this_month, last_month, last_N_days (last_14_days), last_N_weeks, last_N_months, this_year, a weekday (sunday = the most recent Sunday), N_days_ago, a month name (september), or a date YYYY-MM-DD.
+"last night" means today's sleep.
 sport: Run, Walk, Football, Badminton, Swim, Ride.
 unit: add "unit" when the question asks for one: mi, min_per_mi, min, h.
 
@@ -37,13 +37,13 @@ Q: Average sleep score last week?
 Q: highest HRV in the last 30 days
 {"kind":"data","calls":[{"tool":"summarize_metric","metric":"hrv_ms","window":"last_30_days","stat":"max"}]}
 Q: How many runs did I do in October?
-{"kind":"data","calls":[{"tool":"list_activities","window":"2026-10","sport":"Run"}]}
+{"kind":"data","calls":[{"tool":"list_activities","window":"october","sport":"Run"}]}
 Q: How many miles did I run last week?
 {"kind":"data","calls":[{"tool":"summarize_metric","metric":"run_km","window":"last_week","stat":"total","unit":"mi"}]}
 Q: Did I sleep more in October or September?
-{"kind":"data","calls":[{"tool":"compare_periods","metric":"sleep_hours","a_window":"2026-09","b_window":"2026-10"}]}
+{"kind":"data","calls":[{"tool":"compare_periods","metric":"sleep_hours","a_window":"september","b_window":"october"}]}
 Q: How did I sleep on Sunday?
-{"kind":"data","calls":[{"tool":"get_day","day":"2026-11-15","metric":"sleep_score"}]}
+{"kind":"data","calls":[{"tool":"get_day","day":"sunday","metric":"sleep_score"}]}
 Q: What was my longest run in the last 90 days?
 {"kind":"data","calls":[{"tool":"top_activities","by":"distance_km","window":"last_90_days","order":"highest","n":1,"sport":"Run"}]}
 Q: Steps and resting heart rate yesterday?

@@ -8,9 +8,10 @@ arguments (a window becomes a day, a week start or a number of days where the to
 from __future__ import annotations
 
 import json
+import re
 import typing
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from pydantic import ValidationError
@@ -92,14 +93,69 @@ def parse(text: str) -> dict[str, Any]:
     return data
 
 
-def _first_day(window: str) -> date:
-    return resolve_window(window, clock.today())[0]
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+
+
+def normalize_window(token: str | None, today: date | None = None) -> str | tuple[date, date] | None:
+    """Turn the plan's relative names into what the tools take, so a tiny model never does date arithmetic:
+    "sunday" / "last_sunday" (the most recent one before today) and "3_days_ago" -> YYYY-MM-DD; "september" (the most
+    recent September that has started) -> YYYY-MM; "last_8_weeks" -> last_56_days; "this_year" -> (1 Jan, today).
+    Anything else is passed through for the tool to check."""
+    if not token:
+        return None
+    today = today or clock.today()
+    name = str(token).strip().lower().replace(" ", "_").replace("-", "_") if not re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", str(token).strip()) \
+        else str(token).strip()
+    name = name.removeprefix("on_")
+    if (day := name.removeprefix("last_")) in WEEKDAYS:
+        back = (today.weekday() - WEEKDAYS.index(day)) % 7 or 7
+        return (today - timedelta(days=back)).isoformat()
+    if m := re.fullmatch(r"(\d+)_days?_ago", name):
+        return (today - timedelta(days=int(m.group(1)))).isoformat()
+    if (month := name.removeprefix("last_")) in MONTHS:
+        number = MONTHS.index(month) + 1
+        year = today.year if number <= today.month else today.year - 1
+        return f"{year}-{number:02d}"
+    if m := re.fullmatch(r"last_(\d+)_weeks?", name):
+        return f"last_{7 * int(m.group(1))}_days"
+    if m := re.fullmatch(r"last_(\d+)_months?", name):
+        return f"last_{min(30 * int(m.group(1)), 366)}_days"
+    if name in ("this_year", "year_to_date"):
+        return (date(today.year, 1, 1), today)
+    if name in ("last_year", "past_year", "last_12_months"):
+        return "last_365_days"
+    if name in ("last_night", "tonight"):
+        return "today"
+    return name if name in ("today", "yesterday", "this_week", "last_week", "week_before_last", "this_month", "last_month") \
+        or re.fullmatch(r"last_\d+_days?|\d{4}-\d{2}(-\d{2})?", name) else str(token)
+
+
+def _window_slots(slots: dict[str, Any]) -> dict[str, Any]:
+    """Normalise every window-like slot; a (start, end) pair becomes start/end (or a_/b_ dates for comparisons)."""
+    out = dict(slots)
+    for key in ("window", "day", "a_window", "b_window"):
+        if key in out:
+            out[key] = normalize_window(out[key])
+    return out
+
+
+def _first_day(window: str | tuple[date, date]) -> date:
+    return window[0] if isinstance(window, tuple) else resolve_window(window, clock.today())[0]
 
 
 def _tool_args(tool: str, slots: dict[str, Any]) -> dict[str, Any]:
     """Map the plan's slots onto ``tool``'s argument names, dropping what the tool doesn't take."""
     fields = TOOLS[tool].args.model_fields
     args = {k: v for k, v in slots.items() if k in fields and k not in _MAPPED and v is not None}
+    slots = _window_slots(slots)
+    for key, (lo, hi) in (("window", ("start", "end")), ("a_window", ("a_start", "a_end")), ("b_window", ("b_start", "b_end"))):
+        if isinstance(slots.get(key), tuple):  # a span the window names can't express, e.g. this_year
+            if lo in fields:
+                args[lo], args[hi] = (d.isoformat() for d in slots[key])
+                slots[key] = None
+            else:
+                slots[key] = f"last_{(slots[key][1] - slots[key][0]).days + 1}_days"
     window, day = slots.get("window"), slots.get("day")
     if "window" in fields and (window or day):
         args["window"] = window or day
@@ -133,11 +189,12 @@ def calls_for(data: dict[str, Any]) -> Plan:
             sport = slots["sport"].strip()
             slots["sport"] = SPORTS.get(sport.lower(), sport[:1].upper() + sport[1:].lower()) if sport.lower() not in ("all", "any") else None
         try:
+            slots = _window_slots(slots)
             args = _tool_args(raw["tool"], slots)
             TOOLS[raw["tool"]].args.model_validate(args)
         except (ValidationError, ValueError) as exc:
             detail = "; ".join(e["msg"] for e in exc.errors()[:2]) if isinstance(exc, ValidationError) else str(exc)
             errors.append(f"{raw['tool']}: {detail}")
             continue
-        calls.append(Call(raw["tool"], args, slots))
+        calls.append(Call(raw["tool"], args, {k: (None if isinstance(v, tuple) else v) for k, v in slots.items()}))
     return Plan(kind, calls, errors)
