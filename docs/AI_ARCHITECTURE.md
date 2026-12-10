@@ -40,6 +40,27 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 | Privacy | Nothing leaves the machine | Question + tool results are sent to Anthropic; the UI says so |
 | Settings | `OLLAMA_URL`, model (default `qwen3:8b`), `num_ctx` 12k (`OLLAMA_NUM_CTX`), `keep_alive` 10m (`OLLAMA_KEEP_ALIVE`), `127.0.0.1` by default, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
 
+## Compact engine
+
+The agent above needs a model that can read ~6k tokens of tools, call them over several rounds and write an answer around the results. That means an 8B model and ~5 GB of VRAM. The compact engine (`llm/compact.py`) gives a model of a few hundred MB a much smaller job: it **plans**, and code does the rest.
+
+```
+question ─► router (small talk) ─► model: one JSON lookup plan ─► plan.py: resolve windows, validate
+                                    (Ollama `format` = JSON Schema)        │
+answer ◄─ grounding check ◄─ render.py: one template per tool ◄─ run tools in code
+```
+
+1. **Plan.** One call with `num_ctx` 2048, `num_predict` 256, thinking off, temperature 0. Ollama's `format` is the schema from `plan.schema()`, so the output is always valid JSON with a known tool, metric and window: `{"kind": "data", "calls": [{"tool": "summarize_metric", "metric": "sleep_score", "window": "last_7_days", "stat": "avg"}]}`. `kind` routes science, untracked, medical and off-topic questions to fixed replies. A follow-up sees the previous question and its lookups, so "and the week before?" works.
+2. **Resolve and validate.** `plan.calls_for` turns relative windows ("tuesday", "3_days_ago", "march", "this_year") into dates in code, maps the flat slots onto each tool's arguments and validates them with the tool's pydantic model. A plan with no valid call gets one repair round, then the suggested-questions reply.
+3. **Run and render.** Tools run exactly as in the agent. `llm/render.py` writes the answer from the results, one renderer per tool. Tool output never goes back into the model, so injected text in a journal note or activity name has nothing to instruct.
+4. **Check.** Grounding still runs, and passes by construction.
+
+`llm/engine.py` picks the engine: `ASK_ENGINE` or the `ask_engine` preference (`auto`, `compact`, `agent`). `auto` uses compact for models of 1B parameters or fewer (the `tiny` profile, sized from Ollama's `/api/show`) and the agent for everything else, including Claude.
+
+**What it gives up.** Answers are plain and templated. General questions are answered only from the research library; anything else gets "switch to the larger model or Claude for general questions" rather than a made-up answer.
+
+**The model.** Off-the-shelf models of this size plan poorly (zero-shot, held-out split: 19–43% correct, `evals/results/benchmark-20261210-compact-zeroshot.md`). `signal-ask` is Gemma 3 270M fine-tuned on ~20k plans from `evals/trainset.py`, which labels questions by construction and never trains on an eval question. Training and export live in the garmin-signal-ml repo (`ask_model/`). Gemma was chosen over LFM2-350M for its tokenizer: a Kannada question takes 1.8× the tokens of its English version on Gemma and 12× on LFM2, which matters for the planned languages.
+
 ## Speed
 
 Every question writes one line to `backend/logs/ask_timings.jsonl`: each model call (wall time, tokens, and Ollama's own load / prompt / generate split) and each tool call (time and result size). Each line also carries `model`, `provider` and `prompt_version`: the first 12 hex characters of a SHA-256 over the system prompt and every tool's name, description and schema. Any edit to what the model is told changes it, so answers, feedback and eval runs (`summary.prompt_version` in each results file) can be traced to the exact prompt behind them. `python scripts/ask_timings.py` (from `backend/`) summarises it; `--last N` and `--slowest N` narrow it down.
