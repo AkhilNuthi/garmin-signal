@@ -153,7 +153,21 @@ def bench_model(model: str, info: dict[str, Any], eval_args: list[str], workdir:
 
 
 def _gb(value: Any) -> str:
-    return f"{value / 1e9:.1f} GB" if isinstance(value, (int, float)) else "-"
+    if not isinstance(value, (int, float)):
+        return "-"
+    return f"{value / 1e9:.1f} GB" if value >= 1e9 else f"{value / 1e6:.0f} MB"
+
+
+def within_budget(model: dict[str, Any], max_mb: float | None) -> bool | None:
+    """Whether the loaded model (weights + KV cache + compute buffers, Ollama's /api/ps size) fits ``max_mb``; None if unknown."""
+    if not max_mb or not isinstance(model.get("loaded_bytes"), (int, float)):
+        return None
+    return model["loaded_bytes"] / 1e6 <= max_mb
+
+
+def _budget(model: dict[str, Any], max_mb: float | None) -> str:
+    ok = within_budget(model, max_mb)
+    return "-" if ok is None else ("pass" if ok else "**over**")
 
 
 def _s(ms: Any) -> str:
@@ -167,12 +181,13 @@ def markdown(report: dict[str, Any]) -> str:
              f"Machine: {host['platform']}, {gpu.get('gpu', 'no NVIDIA GPU')}"
              + (f" ({gpu['memory_total_mib'] / 1024:.0f} GB VRAM, driver {gpu['driver']})" if gpu else "")
              + f", Ollama {host.get('ollama_version', '?')}. Evals: `{' '.join(report['eval_args']) or 'all items'}`.", "",
-             "| Model | Params · quant | On disk | n | Correct (95% CI) | Grounded | Tool choice | p50 | p95 | Writing tok/s | GPU share | Loaded size | Context |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+             "| Model | Params · quant | On disk | n | Correct (95% CI) | Grounded | Tool choice | p50 | p95 | Writing tok/s | GPU share | Loaded size | Context | "
+             f"Budget{' ≤ ' + str(report['max_mb']) + ' MB' if report.get('max_mb') else ''} |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for m in report["models"]:
         if "summary" not in m:
             lines.append(f"| {m['model']} | {m.get('parameter_size') or '-'} · {m.get('quantization') or '-'} | {_gb(m.get('disk_bytes'))} | "
-                         f"skipped: {m.get('error', 'not run')} | | | | | | | | | |")
+                         f"skipped: {m.get('error', 'not run')} | | | | | | | | | | |")
             continue
         s = m["summary"]
         lo, hi = s.get("correct_ci95", (0, 0))
@@ -180,10 +195,11 @@ def markdown(report: dict[str, Any]) -> str:
                      f"{s['correct_pct']}% ({lo}–{hi}) | {s['grounded_pct']}% | {s['tool_selection_pct']}% | {_s(m.get('latency_p50_ms'))} | "
                      f"{_s(m.get('latency_p95_ms'))} | {m.get('tokens_per_s') or '-'} | "
                      f"{str(m['gpu_percent']) + '%' if m.get('gpu_percent') is not None else '-'} | {_gb(m.get('loaded_bytes'))} | "
-                     f"{m.get('context_length') or m['options']['num_ctx']} |")
+                     f"{m.get('context_length') or m['options']['num_ctx']} | {_budget(m, report.get('max_mb'))} |")
     lines += ["", "Correct, Grounded and Tool choice as in [evals/README.md](../README.md#scores). Latency is per question, after a warm-up. "
               "Writing tok/s is output tokens per second of generation (Ollama's eval_duration). GPU share is `size_vram / size` from "
-              "Ollama's /api/ps after the run; below 100% part of the model ran on the CPU."]
+              "Ollama's /api/ps after the run; below 100% part of the model ran on the CPU. Loaded size is /api/ps `size`: weights, KV cache and "
+              "compute buffers, the figure the memory budget is checked against."]
     return "\n".join(lines) + "\n"
 
 
@@ -196,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, help="report path without extension (default results/benchmark-<date>)")
     parser.add_argument("--keep-loaded", action="store_true", help="don't unload a model before the next one starts")
+    parser.add_argument("--max-mb", type=float, help="memory budget: exit 2 when a model's loaded size (/api/ps) is above it")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -210,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Ollama isn't reachable at {os.environ['OLLAMA_URL']}: {exc}", file=sys.stderr)
         return 1
     workdir = Path(tempfile.mkdtemp(prefix="signal-benchmark-"))
-    report: dict[str, Any] = {"date": datetime.now(UTC).strftime("%Y-%m-%d"), "eval_args": eval_args, "models": [],
+    report: dict[str, Any] = {"date": datetime.now(UTC).strftime("%Y-%m-%d"), "eval_args": eval_args, "models": [], "max_mb": args.max_mb,
                               "host": {"platform": f"{platform.system()} {platform.release()}", "ollama_version": version, "nvidia": nvidia()}}
     for i, model in enumerate(models):
         if model not in available:
@@ -229,6 +246,10 @@ def main(argv: list[str] | None = None) -> int:
     base.with_suffix(".md").write_text(table, encoding="utf-8")
     print("\n" + table)
     print(f"Report: {base.with_suffix('.md')} and .json")
+    over = [m["model"] for m in report["models"] if within_budget(m, args.max_mb) is False]
+    if over:
+        print(f"Over the {args.max_mb:.0f} MB budget: {', '.join(over)}", file=sys.stderr)
+        return 2
     return 0
 
 

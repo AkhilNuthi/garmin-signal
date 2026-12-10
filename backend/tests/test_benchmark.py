@@ -32,3 +32,10 @@ def test_markdown_table_has_a_row_per_model_and_marks_skipped_ones():
 
 def test_percentile_is_nearest_rank():
     assert benchmark.percentile([5, 1, 3, 2, 4], 50) == 3 and benchmark.percentile([], 95) is None
+
+
+def test_the_memory_budget_uses_the_loaded_size():
+    assert benchmark.within_budget({"loaded_bytes": 480e6}, 500) is True
+    assert benchmark.within_budget({"loaded_bytes": 5.2e9}, 500) is False
+    assert benchmark.within_budget({}, 500) is None and benchmark.within_budget({"loaded_bytes": 1}, None) is None
+    assert benchmark._gb(480e6) == "480 MB" and benchmark._gb(5.2e9) == "5.2 GB"
