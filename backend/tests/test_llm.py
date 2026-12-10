@@ -306,7 +306,7 @@ def test_ask_is_409_while_another_question_runs(client, monkeypatch):
 def test_status_reports_privacy_and_defaults(client, monkeypatch):
     monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": False, "error": "not running"})
     data = client.get("/api/llm/status").json()
-    assert data["provider"] == "ollama" and data["model"] == "qwen3:8b" and data["privacy"] == "local"
+    assert data["provider"] == "ollama" and data["model"] == "signal-ask:0.1" and data["privacy"] == "local"
 
 
 def test_provider_and_model_preferences(client):
@@ -469,6 +469,36 @@ def test_model_profiles_follow_the_model_size(model, profile, num_predict, monke
     assert options["think"] is (profile == "small")  # small models reason as plain text unless thinking is on
 
 
+@pytest.mark.parametrize("model, size, profile", [
+    ("gemma3:270m", None, "tiny"), ("qwen3:0.6b", None, "tiny"), ("signal-ask:0.1", "268.10M", "tiny"),
+    ("signal-ask:0.1", "8.2B", "medium"), ("signal-ask:0.1", None, "medium"), ("qwen3:8b", "268.10M", "tiny"),
+])
+def test_tiny_models_get_the_tiny_profile_from_tag_or_parameter_size(model, size, profile, monkeypatch):
+    from app.llm.ollama_provider import model_options
+
+    for name in ("OLLAMA_NUM_CTX", "OLLAMA_NUM_PREDICT", "OLLAMA_TIMEOUT_S", "OLLAMA_THINK", "OLLAMA_NUM_BATCH"):
+        monkeypatch.delenv(name, raising=False)
+    options = model_options(model, size)
+    assert options["profile"] == profile
+    if profile == "tiny":
+        assert options["num_ctx"] == 2048 and options["think"] is False and options["num_batch"] == 256
+
+
+def test_a_custom_tag_is_sized_from_api_show(monkeypatch):
+    from app.llm import ollama_provider
+
+    monkeypatch.setattr(ollama_provider, "_SHOWN", {})
+    calls = []
+
+    def post(url, json, timeout, **kw):
+        calls.append(url)
+        return FakeHTTP(200, {"capabilities": ["completion"], "details": {"parameter_size": "268.10M"}})
+    monkeypatch.setattr("app.llm.ollama_provider.requests.post", post)
+    provider = OllamaProvider("signal-ask:0.1", "http://ollama")
+    assert provider.tiny and provider.base_body(0)["options"]["num_batch"] == 256
+    assert provider.capabilities() == ["completion"] and len(calls) == 1  # /api/show is asked once
+
+
 def test_env_overrides_beat_the_profile(monkeypatch):
     monkeypatch.setenv("OLLAMA_NUM_CTX", "8192")
     monkeypatch.setenv("OLLAMA_NUM_PREDICT", "300")
@@ -533,7 +563,7 @@ def test_switching_off_or_changing_model_frees_the_old_model(client, unloads):
     client.put("/api/preferences", json={"weather_enabled": True})
     assert unloads == []  # unrelated settings leave the model alone
     client.put("/api/preferences", json={"ollama_model": "qwen3:14b"})
-    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")]
+    assert unloads == [("http://127.0.0.1:11434", "signal-ask:0.1")]
     client.put("/api/preferences", json={"llm_provider": "off"})
     assert unloads[-1] == ("http://127.0.0.1:11434", "qwen3:14b")
     client.put("/api/preferences", json={"llm_provider": "ollama"})
@@ -543,7 +573,7 @@ def test_switching_off_or_changing_model_frees_the_old_model(client, unloads):
 def test_free_memory_now_endpoint(client, unloads, monkeypatch):
     monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": True, "error": None, "loaded": False})
     data = client.post("/api/llm/unload").json()
-    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")] and data["loaded"] is False
+    assert unloads == [("http://127.0.0.1:11434", "signal-ask:0.1")] and data["loaded"] is False
     monkeypatch.setattr("app.llm.ollama_provider.unload", lambda url, model: False)
     assert client.post("/api/llm/unload").status_code == 503
     client.put("/api/preferences", json={"llm_provider": "off"})
@@ -560,3 +590,10 @@ def test_off_never_loads_a_model_for_warm_up_or_weekly_reports(monkeypatch, froz
     monkeypatch.setattr(OllamaProvider, "post", lambda *a, **k: pytest.fail("the model was called"))
     warmup.warm_up()
     assert weekly.generate(date(2026, 11, 9))["generator"] == "template"
+
+
+def test_an_unpublished_compact_model_says_how_to_build_it(client, monkeypatch):
+    monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": True, "error": None})
+    presets = {p["key"]: p for p in client.get("/api/llm/status").json()["presets"]}
+    assert presets["compact"]["pullable"] is False and "garmin-signal-ml" in presets["compact"]["hint"]
+    assert presets["large"]["pullable"] is True and presets["large"]["hint"] is None

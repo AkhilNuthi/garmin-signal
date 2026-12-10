@@ -4,6 +4,26 @@ All notable changes to Garmin Signal. Versions follow [Semantic Versioning](http
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-11
+
+Ask Signal runs on any computer: a compact, fine-tuned model of about 300 MB replaces the 5 GB default, with no GPU needed, and gets more questions right.
+
+### Added
+
+- **Compact Ask engine:** the model writes only a JSON lookup plan, held to a schema by Ollama's constrained output. Code resolves the dates, runs the tools, writes the answer from templates and checks it. Tool output never goes back to the model. `ASK_ENGINE` or the `ask_engine` preference (`auto`, `compact`, `agent`); `auto` uses it for models of 1B parameters or fewer.
+- **signal-ask 0.1:** Gemma 3 270M fully fine-tuned on 20,000 plans labelled by construction (`evals/trainset.py`; training and export in garmin-signal-ml). 96.4% correct and 98.8% grounded on the held-out evals (qwen3:8b: 84.7%), 306 MB loaded, 0.5 s per question on a CPU.
+- **Model picker in Settings:** Compact, Large (`qwen3:8b`) or Custom, with a **Download** button that streams Ollama's progress. A preset that isn't published says how to build it instead.
+- **Tiny model profile:** sized from Ollama's `/api/show`, so custom tags get the right context (2k), answer cap and batch size.
+- **Benchmark memory budget:** `evals.benchmark --max-mb` fails a model whose loaded size is over budget, and `--engine` picks the engine. CI job `evals_compact` gates the compact model on CPU (85% correct, 98% grounded), automatic once `COMPACT_MODEL` names a published model.
+- **Research library definitions** of HRV, resting heart rate and VO2 max, plus improving VO2 max, with citations.
+- **Windows the code resolves:** dates without a year (the latest one), weekday names, "N days ago", "two Sundays ago", "last weekend", month names, date ranges, "this year" and "the N days before".
+
+### Changed
+
+- **Default local model is `signal-ask:0.1`** (was `qwen3:8b`, now the Large preset). In compact mode, general questions are answered only from the research library, and the weekly report uses its template.
+- The bundled Ollama service sets `OLLAMA_NUM_PARALLEL=1` and `OLLAMA_MAX_LOADED_MODELS=1`.
+- Research library search drops matches scoring under half the best one.
+
 ## [0.9.1] - 2026-12-10
 
 ### Changed

@@ -70,6 +70,45 @@ evals_gate:
     paths: [backend/evals/results/ci-gate.json]
     expire_in: 30 days
 
+# Compact-model gate: the shipped tiny planner runs on CPU in a bundled Ollama over the full held-out split, and the job
+# fails if accuracy, grounding or the 500 MB memory budget slips. Needs COMPACT_MODEL (the published Ollama name of the
+# fine-tuned planner, e.g. <namespace>/signal-ask:0.1) as a CI variable. Runs on release branches, main and schedules.
+evals_compact:
+  stage: test
+  image: python:3.12-slim
+  services:
+    - name: ollama/ollama:0.40.17
+      alias: ollama
+      variables:
+        OLLAMA_NUM_PARALLEL: "1"
+        OLLAMA_MAX_LOADED_MODELS: "1"
+  variables:
+    OLLAMA_URL: http://ollama:11434
+    EVAL_MIN_CORRECT: "85"
+    EVAL_MIN_GROUNDED: "98"
+    COMPACT_MAX_MB: "500"
+  rules:  # automatic once the planner is published and COMPACT_MODEL names it; manual until then
+    - if: $COMPACT_MODEL && $CI_PIPELINE_SOURCE == "schedule"
+    - if: $COMPACT_MODEL && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH =~ /^release\//)
+    - when: manual
+      allow_failure: true
+  script:
+    - test -n "$COMPACT_MODEL" || { echo "Set COMPACT_MODEL to the published planner, e.g. <namespace>/signal-ask:0.1."; exit 1; }
+    - cd backend
+    - pip install -r requirements.txt
+    - |
+      python -c "import os, requests; r = requests.post(os.environ['OLLAMA_URL'] + '/api/pull', json={'model': os.environ['COMPACT_MODEL'], 'stream': False}, timeout=1800); r.raise_for_status(); print(r.json())"
+    - >
+      ASK_COMPACT_PROMPT=tuned python -m evals.benchmark --models "$COMPACT_MODEL" --split heldout --engine compact
+      --max-mb "$COMPACT_MAX_MB" --out evals/results/ci-compact
+    - RESULTS=$(python -c "import json; print(json.load(open('evals/results/ci-compact.json'))['models'][0]['results_file'])")
+    - cp "$RESULTS" evals/results/ci-compact-items.json
+    - python -m evals.gate evals/results/ci-compact-items.json --min-correct "$EVAL_MIN_CORRECT" --min-grounded "$EVAL_MIN_GROUNDED" --max-errors 1
+  artifacts:
+    when: always
+    paths: [backend/evals/results/]
+    expire_in: 30 days
+
 frontend_check:
   stage: test
   image: node:22-alpine

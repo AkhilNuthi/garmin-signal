@@ -152,7 +152,24 @@ AGENT_TOKEN_KEY = "agent_token"
 ANTHROPIC_KEY = "anthropic_api_key"
 LLM_PROVIDERS = ("ollama", "anthropic", "off")
 DEFAULT_LLM_PROVIDER = "ollama"
-DEFAULT_MODELS = {"ollama": "qwen3:8b", "anthropic": "claude-opus-5-5"}
+# Ollama models offered in Settings: (key, model, label, what it needs). The compact model is Signal's fine-tuned planner.
+COMPACT_MODEL = "signal-ask:0.1"
+# Not on a registry yet: Ollama can't pull it, so Settings says how to build it instead of offering a download.
+COMPACT_PUBLISHED = False
+COMPACT_BUILD = "Build it with the garmin-signal-ml repo (ask_model/README.md), or pick the Large model."
+MODEL_PRESETS = (
+    ("compact", COMPACT_MODEL, "Compact (recommended)", "About 300 MB of memory, no GPU needed. Answers questions about your data.",
+     COMPACT_PUBLISHED),
+    ("large", "qwen3:8b", "Large", "About 6 GB; needs an 8 GB GPU. Also answers general questions in its own words.", True),
+)
+DEFAULT_MODELS = {"ollama": COMPACT_MODEL, "anthropic": "claude-opus-5-5"}
+
+
+def get_model_hint(model: str) -> str:
+    """How to get a local model that isn't downloaded yet."""
+    if model == COMPACT_MODEL and not COMPACT_PUBLISHED:
+        return COMPACT_BUILD
+    return f"Run `ollama pull {model}`"
 
 
 def _put_secret(db: sqlite3.Connection, name: str, value: str) -> None:
@@ -219,6 +236,15 @@ def llm_model(provider: str) -> str:
 def ollama_url() -> str:
     # 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and waits 2 s per request.
     return (os.getenv("OLLAMA_URL", "").strip() or "http://127.0.0.1:11434").rstrip("/")
+
+
+ASK_ENGINES = ("auto", "compact", "agent")
+
+
+def ask_engine() -> str:
+    """"auto" (compact engine for tiny local models, else the agent), "compact" or "agent". ASK_ENGINE wins."""
+    value = os.getenv("ASK_ENGINE", "").strip().lower() or _preference("ask_engine") or "auto"
+    return value if value in ASK_ENGINES else "auto"
 
 
 DEFAULT_ASK_MEMORY = False  # see "Learning from feedback" in docs/AI_ARCHITECTURE.md for the eval behind this

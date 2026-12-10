@@ -1,6 +1,6 @@
 # Hardware for the local model
 
-Ask Signal and the weekly report run on a local model through [Ollama](https://ollama.com) by default. This page says which model to pick for your computer, and shows the memory arithmetic behind that advice so you can check it for other models.
+Ask Signal and the weekly report run on a local model through [Ollama](https://ollama.com) by default. Since 0.10.0 the default is **signal-ask**, a compact model that needs about 300 MB of memory and **no GPU**. This page says which model to pick for your computer, and shows the memory arithmetic behind that advice so you can check it for other models.
 
 Numbers are labelled:
 
@@ -11,8 +11,9 @@ Numbers are labelled:
 
 | Your computer | Model | Why | Expect |
 |---|---|---|---|
+| **Any computer, no GPU needed** (4 GB RAM is plenty) | `signal-ask:0.1` (default) | 268M parameters, 306 MB loaded with its context. It only plans which lookups to run; code runs them and writes the answer from templates ([compact engine](AI_ARCHITECTURE.md#compact-engine)). | **Measured** (Dec 2026): 96% correct on held-out questions, 0.5 s per question on a Ryzen 5 9600X with the GPU hidden, 0.1 s on an RTX 4060. Answers are plain, and general questions are answered only from Signal's research library. |
 | **CPU only, 16 GB RAM** | `qwen3:4b` (patient), or Claude (opt-in) | 4B fits (2.5 GB of weights plus ~1 GB of context) and, with its thinking mode on, got 90% of held-out questions right (see below). | **Measured** on a GPU: ~27 s per question, because it reasons before answering. **Estimate** on a CPU: a minute or more per question. Claude is the fast choice here. |
-| **NVIDIA GPU, 8 GB** (e.g. RTX 4060, 3070, 2080) | `qwen3:8b` (default) | Fits entirely in VRAM at a 12k context, with flash attention and a q8 KV cache. | **Measured** (RTX 4060 laptop, Dec 2026): 85% correct, p50 2.4 s per question, ~40 tokens/s. |
+| **NVIDIA GPU, 8 GB** (e.g. RTX 4060, 3070, 2080) | `qwen3:8b` (the Large preset) | Fits entirely in VRAM at a 12k context, with flash attention and a q8 KV cache. Writes its own answers and also answers general questions. | **Measured** (RTX 4060 laptop, Dec 2026): 85% correct, p50 2.4 s per question, ~40 tokens/s. |
 | **Apple Silicon, 16 GB+** (M1–M4) | `qwen3:8b`; `qwen3:14b` from 24 GB | Memory is shared; macOS lets the GPU use roughly two thirds to three quarters of it, so 16 GB gives ~11 GB for the model. | **Estimate:** 15–30 tokens/s for 8B on M-series Pro/Max chips, lower on base chips. |
 | **NVIDIA GPU, 12–16 GB** (e.g. RTX 4070, 4060 Ti 16 GB, 3080) | `qwen3:14b` | ~9.3 GB of weights plus ~1–2 GB of context; 12 GB needs the q8 KV cache, 16 GB is comfortable. | **Measured** accuracy 95% (vs 85% for 8B). Speed on a 12–16 GB card is an **estimate**: fully on the GPU, a few seconds per question. On an 8 GB card it spills to the CPU and takes ~21 s. |
 | **Any computer** | Claude (opt-in) | No local model needed. Your questions and the numbers that answer them are sent to Anthropic; Settings and every answer say so. | Depends on the network; costs a little per question (see [evals](../backend/evals/README.md#scores)). |
@@ -57,6 +58,23 @@ The same formula for the other tiers (estimates):
 **Why not a smaller context?** The system prompt and tool definitions are ~6k tokens and a question with a few tool calls reaches ~9k. Below 12k, Ollama silently drops the start of the conversation.
 
 ## Benchmark results
+
+### Compact model
+
+**Measured** on 11 Dec 2026, Ollama 0.40.21, all 84 **held-out** questions, `--engine compact`. Reports: [GPU](../backend/evals/results/benchmark-20261211-signal-ask-0.1.md), [CPU only](../backend/evals/results/benchmark-20261211-signal-ask-0.1-cpu.md); before fine-tuning: [zero-shot bake-off](../backend/evals/results/benchmark-20261210-compact-zeroshot.md).
+
+| Model | Params · quant | n | Correct (95% CI) | Grounded | p50 | Loaded size | Runs on |
+|---|---|---|---|---|---|---|---|
+| **signal-ask:0.1** | 268M · Q8_0 | 84 | **96.4%** (89.9–98.8) | 98.8% | 0.1 s | 306 MB | RTX 4060 |
+| **signal-ask:0.1** | 268M · Q8_0 | 84 | **96.4%** (89.9–98.8) | 98.8% | **0.5 s** | 308 MB | CPU only (Ryzen 5 9600X) |
+| gemma3:270m, not fine-tuned | 268M · Q8_0 | 84 | 39.8% | ~100% | 0.1 s | 306 MB | RTX 4060 |
+| qwen3:0.6b, not fine-tuned | 0.6B · Q4_K_M | 84 | 43.4% | ~100% | 0.4 s | 574 MB (over the 500 MB budget) | RTX 4060 |
+
+- The generated questions all pass (62 of 62); the misses are in the human-written edge cases (18 of 21): "steps so far this week", "last night versus the night before" and a long, rambling question.
+- Fine-tuning is what makes a model this small work: the same base model scored 40% before it.
+- The budget is checked against Ollama's `/api/ps` loaded size (weights, context and working buffers): `--max-mb 500` fails the run if a model goes over.
+
+### Large models (agent engine)
 
 Run the same evals across models on your machine:
 

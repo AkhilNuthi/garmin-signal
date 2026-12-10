@@ -7,6 +7,7 @@ import threading
 from collections.abc import Iterator
 from typing import Annotated, Any, Literal
 
+import requests
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
@@ -14,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from .. import config, settings_store
 from ..database import connection
-from ..llm import agent, feedback, memory, ollama_provider
+from ..llm import engine, feedback, memory, ollama_provider
 from ..llm.anthropic_provider import verify_key
 from ..llm.base import Provider, ProviderUnavailable
 from ..llm.factory import get_provider
@@ -86,7 +87,7 @@ def _acquire() -> None:
 def _ask(payload: AskRequest, mode: str) -> dict[str, Any]:
     _acquire()
     try:
-        return agent.ask(payload.question.strip(), mode, _provider(), [h.model_dump() for h in payload.history],
+        return engine.ask(payload.question.strip(), mode, _provider(), [h.model_dump() for h in payload.history],
                          hint=payload.hint, retry_of=payload.retry_of)
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -105,7 +106,7 @@ def _stream(payload: AskRequest, mode: str) -> Iterator[str]:
     def work() -> None:
         try:
             provider = get_provider()
-            result = agent.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history], events.put,
+            result = engine.ask(payload.question.strip(), mode, provider, [h.model_dump() for h in payload.history], events.put,
                                hint=payload.hint, retry_of=payload.retry_of)
             events.put({"type": "done", "result": result})
         except ProviderUnavailable as exc:
@@ -184,7 +185,10 @@ def status() -> dict[str, Any]:
     name = settings_store.llm_provider()
     out: dict[str, Any] = {"provider": name, "model": settings_store.llm_model(name) if name != "off" else None,
                            "feedback": not config.demo_only(),  # a read-only public demo doesn't collect ratings or learn
-                           "anthropic_key_source": settings_store.anthropic_key_source(), "ollama_url": settings_store.ollama_url()}
+                           "anthropic_key_source": settings_store.anthropic_key_source(), "ollama_url": settings_store.ollama_url(),
+                           "presets": [{"key": k, "model": m, "label": label, "note": note, "pullable": pullable,
+                                        "hint": None if pullable else settings_store.get_model_hint(m)}
+                                       for k, m, label, note, pullable in settings_store.MODEL_PRESETS]}
     try:
         provider = get_provider()
     except ProviderUnavailable as exc:
@@ -202,6 +206,41 @@ def unload() -> dict[str, Any]:
     if not ollama_provider.unload(settings_store.ollama_url(), settings_store.llm_model("ollama")):
         raise HTTPException(status_code=503, detail=f"Ollama isn't running at {settings_store.ollama_url()}.")
     return status()
+
+
+class PullRequest(BaseModel):
+    model: str | None = Field(default=None, max_length=120, pattern=r"^[A-Za-z0-9._:/-]+$")
+
+
+def _pull(model: str) -> Iterator[str]:
+    """Relay Ollama's /api/pull progress as Server-Sent Events: progress events, then done or error."""
+    url = settings_store.ollama_url()
+    try:
+        with requests.post(f"{url}/api/pull", json={"model": model, "stream": True}, stream=True, timeout=(5, 3600)) as response:
+            if response.status_code >= 400:
+                yield _sse({"type": "error", "detail": f"Ollama couldn't download {model}: {response.text[:200]}"})
+                return
+            for line in response.iter_lines():
+                if not line:
+                    continue
+                event = json.loads(line)
+                if event.get("error"):
+                    yield _sse({"type": "error", "detail": f"Ollama couldn't download {model}: {event['error']}"})
+                    return
+                yield _sse({"type": "progress", "status": event.get("status"), "completed": event.get("completed"), "total": event.get("total")})
+    except requests.RequestException:
+        yield _sse({"type": "error", "detail": f"Ollama isn't running at {url}. Start it, then try again."})
+        return
+    yield _sse({"type": "done", "model": model})
+
+
+@router.post("/llm/pull")
+def pull(payload: PullRequest) -> StreamingResponse:
+    """Download a local model through Ollama (the configured one by default), streaming progress."""
+    if config.demo_only():
+        raise HTTPException(status_code=403, detail="The public demo can't download models.")
+    model = payload.model or settings_store.llm_model("ollama")
+    return StreamingResponse(_pull(model), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @router.put("/llm/anthropic-key")
