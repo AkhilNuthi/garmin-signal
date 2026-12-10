@@ -122,6 +122,9 @@ def ask(question: str, mode: str, provider: Any, history: list[dict[str, Any]] |
         rounds += 1
     if planned.kind == "science" and not planned.calls:
         planned.calls = [plan.Call("lookup_science", {"query": question[:200]}, {"query": question[:200]})]
+    for call in planned.calls:  # the user's own words search the library better than a small model's paraphrase
+        if call.tool == "lookup_science" and len(planned.calls) == 1:
+            call.args["query"] = question[:200]
 
     sources: list[dict[str, Any]] = []
     evidence: list[Any] = [question]
