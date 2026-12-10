@@ -87,9 +87,9 @@ evals_compact:
     EVAL_MIN_CORRECT: "85"
     EVAL_MIN_GROUNDED: "98"
     COMPACT_MAX_MB: "500"
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH =~ /^release\//
+  rules:  # automatic once the planner is published and COMPACT_MODEL names it; manual until then
+    - if: $COMPACT_MODEL && $CI_PIPELINE_SOURCE == "schedule"
+    - if: $COMPACT_MODEL && ($CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH =~ /^release\//)
     - when: manual
       allow_failure: true
   script:
