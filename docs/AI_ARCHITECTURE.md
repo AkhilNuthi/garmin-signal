@@ -74,8 +74,9 @@ Writing the answer is now about 80% of the time, so the next gains are: streamin
 
 | Profile | Models | `num_ctx` | `num_predict` | Timeout | Why |
 |---|---|---|---|---|---|
+| tiny (< 1B) | gemma3:270m, LFM2-350M, qwen3:0.6b, custom tags whose `/api/show` size is under 1B | 2,048 | 256 | 60 s | For the compact Ask engine (0.10.0): one short planning prompt and a JSON plan, never tool results, so 2k of context is enough. `num_batch` 256 caps the compute buffers. Target: under 500 MB loaded. |
 | small (≤ 5B) | qwen3:4b, qwen3:1.7b | 12,288 | 2000 | 300 s | Thinking **on**: with it off, qwen3:4b reasons as plain text in the answer and never calls a tool (49% → 90% correct on held-out evals). Thinking tokens count towards `num_predict`, hence the larger cap. All other profiles keep thinking off for speed. |
-| medium (≤ 10B) | qwen3:8b, llama3.1:8b, tags without a size | 12,288 | 800 | 180 s | Measured default on an 8 GB GPU. |
+| medium (≤ 10B) | qwen3:8b, llama3.1:8b, tags whose size neither the tag nor `/api/show` gives | 12,288 | 800 | 180 s | Measured default on an 8 GB GPU. |
 | large (≤ 20B) | qwen3:14b | 12,288 | 1,000 | 240 s | Fits 12–16 GB of VRAM; the context stays at 12k so the KV cache doesn't push it off a 12 GB card. |
 | xl (> 20B) | qwen3:30b, qwen3:32b | 16,384 | 1,000 | 300 s | Assumes a 24 GB GPU. |
 

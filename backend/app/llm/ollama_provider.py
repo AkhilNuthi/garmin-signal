@@ -25,7 +25,9 @@ NUM_PREDICT = 800
 # for qwen3:8b while idle; after 10 idle minutes the next question first reloads the model (a few seconds).
 KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "10m")
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
-_SIZE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)b(?![a-z])", re.IGNORECASE)  # "qwen3:14b", "llama3.1:8b-instruct-q4_K_M"
+# "qwen3:14b", "llama3.1:8b-instruct-q4_K_M", "gemma3:270m", and Ollama's /api/show parameter_size ("268.10M", "8.2B")
+_SIZE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)([bm])(?![a-z])", re.IGNORECASE)
+_SHOWN: dict[tuple[str, str], dict[str, Any]] = {}  # /api/show replies by (url, model); a model's details don't change while pulled
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,7 @@ class Profile:
     num_predict: int
     timeout_s: int
     think: bool = False  # Ollama's thinking mode, for models that have it
+    num_batch: int | None = None  # prompt batch size; smaller caps the compute buffers, which dominate a tiny model's memory
 
 
 # num_ctx stays at 12k up to 20B: the prompt alone is ~6-9k tokens, and each extra 1k of context costs ~150 MB of fp16 KV cache
@@ -46,27 +49,54 @@ class Profile:
 # with it off, qwen3:4b reasons anyway, as plain text in the answer, and never calls a tool (49% correct on held-out evals).
 # With it on, that reasoning goes to Ollama's separate `thinking` field and the tool calls come through. Thinking tokens
 # count towards num_predict, hence the larger cap. OLLAMA_THINK=0/1 overrides.
+# Tiny models (under 1B) run the compact Ask engine: one short planning prompt (~1k tokens) and a JSON plan, never tool
+# results, so 2k of context is plenty. That keeps weights + KV cache + compute buffers under ~500 MB, CPU or GPU.
 PROFILES = (
+    Profile("tiny", 1, 2048, 256, 60, num_batch=256),  # gemma3:270m, functiongemma, LFM2-350M, granite4:350m, qwen3:0.6b
     Profile("small", 5, NUM_CTX, 2000, 300, think=True),  # qwen3:4b and below: CPU-only machines, 16 GB RAM
     Profile("medium", 10, NUM_CTX, NUM_PREDICT, TIMEOUT_S),  # qwen3:8b, llama3.1:8b: an 8 GB GPU
     Profile("large", 20, NUM_CTX, 1000, 240),    # qwen3:14b: 12-16 GB of VRAM
     Profile("xl", float("inf"), 16384, 1000, 300),  # qwen3:30b/32b: 24 GB of VRAM
 )
-DEFAULT_PROFILE = PROFILES[1]
+DEFAULT_PROFILE = next(p for p in PROFILES if p.name == "medium")
 
 
-def model_billions(model: str) -> float | None:
-    """Parameter count in billions from the model tag ("qwen3:14b" -> 14), or None when the tag doesn't say."""
+def _billions(text: str) -> float | None:
+    match = _SIZE.search(text)
+    if not match:
+        return None
+    return float(match.group(1)) / (1000 if match.group(2).lower() == "m" else 1)
+
+
+def model_billions(model: str, parameter_size: str | None = None) -> float | None:
+    """Parameter count in billions: from Ollama's ``parameter_size`` when known ("268.10M" -> 0.268), else from the
+    model tag ("qwen3:14b" -> 14, "gemma3:270m" -> 0.27), else None. A custom tag like "signal-ask:0.1" says nothing."""
+    if parameter_size and (size := _billions(parameter_size)) is not None:
+        return size
     name, _, tag = model.partition(":")
-    match = _SIZE.search(tag) or _SIZE.search(name)
-    return float(match.group(1)) if match else None
+    return _billions(tag) or _billions(name)
 
 
-def profile_for(model: str) -> Profile:
-    billions = model_billions(model)
+def profile_for(model: str, parameter_size: str | None = None) -> Profile:
+    billions = model_billions(model, parameter_size)
     if billions is None:
         return DEFAULT_PROFILE
     return next(p for p in PROFILES if billions <= p.max_billions)
+
+
+def show(url: str, model: str) -> dict[str, Any]:
+    """Ollama's /api/show for ``model`` (capabilities, details), cached; empty when Ollama or the model isn't there."""
+    key = (url.rstrip("/"), model)
+    if key not in _SHOWN:
+        try:
+            response = requests.post(f"{key[0]}/api/show", json={"model": model}, timeout=10)
+            data = response.json() if response.status_code == 200 else None
+        except (requests.RequestException, ValueError):
+            data = None
+        if data is None:
+            return {}  # not cached: the model may be pulled later
+        _SHOWN[key] = data
+    return _SHOWN[key]
 
 
 def _env_int(name: str) -> int | None:
@@ -74,13 +104,17 @@ def _env_int(name: str) -> int | None:
     return int(value) if value.isdigit() and int(value) > 0 else None
 
 
-def model_options(model: str) -> dict[str, Any]:
-    """The profile for this model, with OLLAMA_NUM_CTX / OLLAMA_NUM_PREDICT / OLLAMA_TIMEOUT_S / OLLAMA_THINK taking precedence."""
-    p = profile_for(model)
+def model_options(model: str, parameter_size: str | None = None) -> dict[str, Any]:
+    """The profile for this model, with OLLAMA_NUM_CTX / OLLAMA_NUM_PREDICT / OLLAMA_TIMEOUT_S / OLLAMA_THINK /
+    OLLAMA_NUM_BATCH taking precedence."""
+    p = profile_for(model, parameter_size)
     think = os.getenv("OLLAMA_THINK", "").strip().lower()
-    return {"profile": p.name, "num_ctx": _env_int("OLLAMA_NUM_CTX") or p.num_ctx,
-            "num_predict": _env_int("OLLAMA_NUM_PREDICT") or p.num_predict, "timeout_s": _env_int("OLLAMA_TIMEOUT_S") or p.timeout_s,
-            "think": think in ("1", "true", "yes", "on") if think else p.think}
+    options = {"profile": p.name, "num_ctx": _env_int("OLLAMA_NUM_CTX") or p.num_ctx,
+               "num_predict": _env_int("OLLAMA_NUM_PREDICT") or p.num_predict, "timeout_s": _env_int("OLLAMA_TIMEOUT_S") or p.timeout_s,
+               "think": think in ("1", "true", "yes", "on") if think else p.think}
+    if num_batch := _env_int("OLLAMA_NUM_BATCH") or p.num_batch:
+        options["num_batch"] = num_batch
+    return options
 
 
 def _tool_spec(tool: Tool) -> dict[str, Any]:
@@ -150,21 +184,26 @@ class OllamaProvider:
     def __init__(self, model: str, url: str):
         self.model, self.url = model, url.rstrip("/")
         self._capabilities: list[str] | None = None
-        self.options = model_options(model)
+        # A tag that names no size (a custom or fine-tuned model) is sized from /api/show instead of guessed as medium.
+        size = None if model_billions(model) is not None else (show(self.url, model).get("details") or {}).get("parameter_size")
+        self.options = model_options(model, size)
+
+    @property
+    def tiny(self) -> bool:
+        """Under 1B parameters: Ask uses the compact engine."""
+        return self.options["profile"] == "tiny"
 
     def capabilities(self) -> list[str]:
         """What the model supports (from /api/show, cached); empty when unknown."""
         if self._capabilities is None:
-            try:
-                response = requests.post(f"{self.url}/api/show", json={"model": self.model}, timeout=10)
-                self._capabilities = list(response.json().get("capabilities") or []) if response.status_code == 200 else []
-            except (requests.RequestException, ValueError):
-                self._capabilities = []
+            self._capabilities = list(show(self.url, self.model).get("capabilities") or [])
         return self._capabilities
 
     def base_body(self, temperature: float) -> dict[str, Any]:
         body: dict[str, Any] = {"model": self.model, "stream": False, "keep_alive": KEEP_ALIVE,
                                 "options": {"temperature": temperature, "num_ctx": self.options["num_ctx"]}}
+        if self.options.get("num_batch"):
+            body["options"]["num_batch"] = self.options["num_batch"]
         if "thinking" in self.capabilities():
             body["think"] = self.options["think"]  # see PROFILES
         return body
