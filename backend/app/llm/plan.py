@@ -100,7 +100,7 @@ MONTHS = ("january", "february", "march", "april", "may", "june", "july", "augus
 def normalize_window(token: str | tuple[date, date] | None, today: date | None = None) -> str | tuple[date, date] | None:
     """Turn the plan's relative names into what the tools take, so a tiny model never does date arithmetic:
     "sunday" / "last_sunday" (the most recent one before today) and "3_days_ago" -> YYYY-MM-DD; "september" (the most
-    recent September that has started) -> YYYY-MM; "last_8_weeks" -> last_56_days; "this_year" -> (1 Jan, today).
+    recent September that has started) -> YYYY-MM; "last_8_weeks" -> last_56_days; "this_year" -> (1 Jan, today); "previous_7_days" -> the 7 days before the last 7.
     Anything else is passed through for the tool to check."""
     if not token or isinstance(token, tuple):  # already resolved
         return token or None
@@ -121,6 +121,9 @@ def normalize_window(token: str | tuple[date, date] | None, today: date | None =
         return f"last_{7 * int(m.group(1))}_days"
     if m := re.fullmatch(r"last_(\d+)_months?", name):
         return f"last_{min(30 * int(m.group(1)), 366)}_days"
+    if m := re.fullmatch(r"(?:previous|prior)_(\d+)_days?", name):  # the N days before the last N
+        n = int(m.group(1))
+        return (today - timedelta(days=2 * n - 1), today - timedelta(days=n))
     if name in ("this_year", "year_to_date"):
         return (date(today.year, 1, 1), today)
     if name in ("last_year", "past_year", "last_12_months"):
