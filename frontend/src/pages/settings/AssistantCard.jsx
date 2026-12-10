@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Bot, Copy, Eye, EyeOff, KeyRound, MemoryStick, RefreshCw, Trash2 } from 'lucide-react'
-import { useAgentToken, useClearAnthropicKey, useLlmStatus, useRotateAgentToken, useSaveAnthropicKey, useSavePreferences, useUnloadModel } from '../../api/hooks.js'
+import { Bot, Copy, Download, Eye, EyeOff, KeyRound, MemoryStick, RefreshCw, Trash2 } from 'lucide-react'
+import { useAgentToken, useClearAnthropicKey, useLlmStatus, usePullModel, useRotateAgentToken, useSaveAnthropicKey, useSavePreferences, useUnloadModel } from '../../api/hooks.js'
 import { useMode } from '../../app/providers/ModeProvider.jsx'
 import { useToast } from '../../app/providers/ToastProvider.jsx'
 import { Button, Card, CardHeader, Field, Pill, Segmented, inputClass } from '../../components/ui/index.jsx'
@@ -51,12 +51,8 @@ function ModelSection({ settings }) {
       <Segmented label="Language model" options={PROVIDERS} value={provider} onChange={choose} />
       {provider === 'ollama' && (
         <>
-          <p className={page.small}>Runs on this computer with <a href="https://ollama.com" target="_blank" rel="noreferrer">Ollama</a>. Nothing leaves the computer.
-            A model of about 8B parameters that supports tool calls works well.</p>
-          <form className={styles.formRow} onSubmit={e => { e.preventDefault(); save.mutate({ ollama_model: ollamaModel.trim() }, { onSuccess: () => notify('Model saved'), onError }) }}>
-            <Field label="Ollama model"><input className={inputClass} value={ollamaModel} onChange={e => setOllamaModel(e.target.value)} /></Field>
-            <Button type="submit" disabled={save.isPending || !ollamaModel.trim()}>Save</Button>
-          </form>
+          <p className={page.small}>Runs on this computer with <a href="https://ollama.com" target="_blank" rel="noreferrer">Ollama</a>. Nothing leaves the computer.</p>
+          <LocalModelPicker presets={s?.presets ?? []} current={assistant.models?.ollama ?? ollamaModel} onSaved={setOllamaModel} />
         </>
       )}
       {provider === 'anthropic' && <ClaudeSection settings={settings} />}
@@ -64,12 +60,59 @@ function ModelSection({ settings }) {
       {provider === 'ollama' && s?.gpu_hint && <p className={page.note}>{s.gpu_hint}</p>}
       {provider === 'ollama' && s?.loaded && (
         <div className={page.row}>
-          <span className={page.small}>{s.model} is loaded ({(s.size_bytes / 1e9).toFixed(1)} GB). Ollama frees it after {s.keep_alive ?? '10m'} without questions, or when you choose Off.</span>
+          <span className={page.small}>{s.model} is loaded ({formatBytes(s.size_bytes)}). Ollama frees it after {s.keep_alive ?? '10m'} without questions, or when you choose Off.</span>
           <Button size="small" variant="ghost" icon={MemoryStick} disabled={unload.isPending}
             onClick={() => unload.mutate(undefined, { onSuccess: () => notify('GPU memory freed. The next question reloads the model.'), onError })}>
             Free GPU memory now</Button>
         </div>
       )}
+    </div>
+  )
+}
+
+function formatBytes(bytes) {
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`
+}
+
+/** Pick the local model: Signal's compact planner, a large model, or any Ollama tag; download it with progress. */
+function LocalModelPicker({ presets, current, onSaved }) {
+  const save = useSavePreferences()
+  const pull = usePullModel()
+  const status = useLlmStatus()
+  const { notify } = useToast()
+  const preset = presets.find(p => p.model === current)
+  const [picked, setChoice] = useState(null)  // null until the person picks: follow the saved model as presets load
+  const [typed, setCustom] = useState(null)
+  const choice = picked ?? preset?.key ?? 'custom'
+  const custom = typed ?? (preset ? '' : current)
+  const [progress, setProgress] = useState(null)
+  const onError = e => notify(e.message, 'error')
+  const selected = choice === 'custom' ? null : presets.find(p => p.key === choice)
+  const model = (selected?.model ?? custom).trim()
+  const options = [...presets.map(p => [p.key, p.label]), ['custom', 'Custom']]
+  const saveModel = () => save.mutate({ ollama_model: model }, { onSuccess: () => { onSaved(model); notify('Model saved') }, onError })
+  const download = () => {
+    setProgress({ status: 'starting' })
+    pull.mutate({ model, onProgress: setProgress }, {
+      onSuccess: () => { setProgress(null); notify(`${model} downloaded`) },
+      onError: e => { setProgress(null); onError(e) },
+    })
+  }
+  const missing = status.data?.error?.includes("isn't downloaded") && status.data?.model === current
+  const percent = progress?.total ? Math.round((100 * (progress.completed ?? 0)) / progress.total) : null
+  return (
+    <div className={page.stack}>
+      <Segmented label="Local model" options={options} value={choice} onChange={setChoice} />
+      {selected && <p className={page.small}><code>{selected.model}</code>: {selected.note}</p>}
+      {choice === 'custom' && (
+        <Field label="Ollama model"><input className={inputClass} value={custom} placeholder="e.g. qwen3:8b" onChange={e => setCustom(e.target.value)} /></Field>
+      )}
+      <div className={page.row}>
+        <Button disabled={save.isPending || !model || model === current} onClick={saveModel}>Use this model</Button>
+        <Button variant={missing ? 'primary' : 'ghost'} icon={Download} disabled={pull.isPending || !model} onClick={download}>
+          {pull.isPending ? (percent != null ? `Downloading… ${percent}%` : 'Downloading…') : 'Download'}</Button>
+      </div>
+      {progress && <p className={page.note} role="status">{progress.status}{percent != null ? ` (${percent}%)` : ''}</p>}
     </div>
   )
 }

@@ -152,6 +152,12 @@ AGENT_TOKEN_KEY = "agent_token"
 ANTHROPIC_KEY = "anthropic_api_key"
 LLM_PROVIDERS = ("ollama", "anthropic", "off")
 DEFAULT_LLM_PROVIDER = "ollama"
+# Ollama models offered in Settings: (key, model, label, what it needs). The compact model is Signal's fine-tuned planner.
+COMPACT_MODEL = "signal-ask:0.1"
+MODEL_PRESETS = (
+    ("compact", COMPACT_MODEL, "Compact (recommended)", "About 300 MB of memory, no GPU needed. Answers questions about your data."),
+    ("large", "qwen3:8b", "Large", "About 6 GB; needs an 8 GB GPU. Also answers general questions in its own words."),
+)
 DEFAULT_MODELS = {"ollama": "qwen3:8b", "anthropic": "claude-opus-5-5"}
 
 
