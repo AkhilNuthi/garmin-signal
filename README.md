@@ -41,13 +41,12 @@ curl -fsSL https://gitlab.com/nuthi.bng43/garmin_dashboard/-/raw/main/install/in
 
 Or choose **Look around with demo data** and connect later from **Settings**.
 
-**4. Optional: turn on the local AI.** Install [Ollama](https://ollama.com/download), then:
+**4. Optional: turn on the local AI.** Install [Ollama](https://ollama.com/download), then get a model:
 
-```sh
-ollama pull qwen3:8b
-```
+- **Compact (default, no GPU needed):** `signal-ask:0.1`, about 300 MB. It isn't on a model registry yet, so build it with the garmin-signal-ml repo (`ask_model/README.md`): one fine-tuning run and one export command.
+- **Large (8 GB GPU):** `ollama pull qwen3:8b`, then pick **Large** in Settings → AI assistants. It also answers general questions in its own words.
 
-Signal finds it automatically. See [which model suits your computer](#which-model-for-my-computer).
+Signal finds the model automatically. See [which model suits your computer](#which-model-for-my-computer).
 
 ## Run from source
 
@@ -127,11 +126,12 @@ Every number has a **Method** chip explaining how it's calculated and the resear
 
 ### Which model for my computer?
 
-Measured on 60 held-out questions ([full benchmark](docs/HARDWARE.md)):
+Measured on held-out questions ([full benchmark](docs/HARDWARE.md)):
 
 | Your computer | Model | Correct | Time per answer |
 | --- | --- | --- | --- |
-| NVIDIA GPU with 8 GB (e.g. RTX 4060) | `qwen3:8b` (default) | 85% | ~2.4 s |
+| Any computer, no GPU needed | `signal-ask:0.1` (default, ~300 MB) | 96% | ~0.5 s on a CPU |
+| NVIDIA GPU with 8 GB (e.g. RTX 4060) | `qwen3:8b` (Large) | 85% | ~2.4 s |
 | NVIDIA GPU with 12–16 GB | `qwen3:14b` | 95% | a few seconds (estimate) |
 | No capable GPU (16 GB RAM) | Claude (opt-in), or `qwen3:4b` | 90% for 4b | 4b: ~27 s on a GPU, a minute or more on a CPU |
 

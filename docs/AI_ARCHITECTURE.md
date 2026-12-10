@@ -38,7 +38,7 @@ Signal's AI features (MCP, Ask Signal and the weekly report) are built so that a
 |---|---|---|
 | Where it runs | This computer | Anthropic's API |
 | Privacy | Nothing leaves the machine | Question + tool results are sent to Anthropic; the UI says so |
-| Settings | `OLLAMA_URL`, model (default `qwen3:8b`), `num_ctx` 12k (`OLLAMA_NUM_CTX`), `keep_alive` 10m (`OLLAMA_KEEP_ALIVE`), `127.0.0.1` by default, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
+| Settings | `OLLAMA_URL`, model (default `signal-ask:0.1` with the compact engine at a 2k context; `qwen3:8b` as the Large preset at 12k, `OLLAMA_NUM_CTX`), `keep_alive` 10m (`OLLAMA_KEEP_ALIVE`), `127.0.0.1` by default, temperature 0 | model (default `claude-opus-5-5`), effort `medium`, system prompt cached, server-side refusal fallback |
 
 ## Compact engine
 
@@ -57,9 +57,9 @@ answer ◄─ grounding check ◄─ render.py: one template per tool ◄─ run
 
 `llm/engine.py` picks the engine: `ASK_ENGINE` or the `ask_engine` preference (`auto`, `compact`, `agent`). `auto` uses compact for models of 1B parameters or fewer (the `tiny` profile, sized from Ollama's `/api/show`) and the agent for everything else, including Claude.
 
-**What it gives up.** Answers are plain and templated. General questions are answered only from the research library; anything else gets "switch to the larger model or Claude for general questions" rather than a made-up answer.
+**What it gives up.** Answers are plain and templated. General questions are answered only from the research library, searched with the user's own words (it has short, cited definitions of HRV, resting heart rate and VO2 max as well as studies); anything else gets "switch to the larger model or Claude for general questions" rather than a made-up answer.
 
-**The model.** Off-the-shelf models of this size plan poorly (zero-shot, held-out split: 19–43% correct, `evals/results/benchmark-20261210-compact-zeroshot.md`). `signal-ask` is Gemma 3 270M fine-tuned on ~20k plans from `evals/trainset.py`, which labels questions by construction and never trains on an eval question. Training and export live in the garmin-signal-ml repo (`ask_model/`). Gemma was chosen over LFM2-350M for its tokenizer: a Kannada question takes 1.8× the tokens of its English version on Gemma and 12× on LFM2, which matters for the planned languages.
+**The model.** Off-the-shelf models of this size plan poorly (zero-shot, held-out split: 19–43% correct, `evals/results/benchmark-20261210-compact-zeroshot.md`). `signal-ask` is Gemma 3 270M fine-tuned on ~20k plans from `evals/trainset.py`, which labels questions by construction and never trains on an eval question. Training and export live in the garmin-signal-ml repo (`ask_model/`). Fine-tuned, it gets 96% of held-out questions right at 306 MB, in 0.5 s per question on a CPU ([HARDWARE.md](HARDWARE.md#compact-model)). One trap: Ollama's grammar only allows a schema's keys in the schema's order, so training plans must be written in that order too, or the model writes a later key first and can no longer write the earlier one. Gemma was chosen over LFM2-350M for its tokenizer: a Kannada question takes 1.8× the tokens of its English version on Gemma and 12× on LFM2, which matters for the planned languages.
 
 ## Speed
 
