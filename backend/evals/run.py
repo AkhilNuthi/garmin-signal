@@ -346,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {mark} {item['id']}" + (f" #{attempt + 1}" if args.repeat > 1 else ""), file=sys.stderr)
 
     used = engine.choose(provider, args.engine)
-    version = compact.prompt_version() if used == "compact" else agent.prompt_version()
+    version = compact.prompt_version(args.model) if used == "compact" else agent.prompt_version()
     summary = summarize(rows, args.provider, args.model, version)
     summary.update(versioning.run_info(args.provider, args.model))
     summary.update(engine=used, prompt_version=version)  # provider, model and prompt_version, for evals.gate

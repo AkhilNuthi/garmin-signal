@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from functools import lru_cache
 from typing import Any
@@ -24,7 +25,8 @@ from . import followups, plan, render, router, untrusted
 from .agent import Emit, _check, _clip, _finish, _lookups, _small_talk, answer_kind, clean_hint, summarize_timeline
 from .base import Turn, add_usage, prompt
 
-SYSTEM = "compact_system.md"
+SYSTEM = "compact_system.md"  # off-the-shelf tiny models: tools, metrics, windows and examples (~1.4k tokens)
+TUNED = "compact_tuned.md"     # Signal's fine-tuned planner already knows all that (~60 tokens)
 REPAIRS = 1  # one more plan when the first can't be used
 GENERAL = {"untracked": render.UNTRACKED, "medical": render.MEDICAL, "other": render.OTHER}
 
@@ -35,8 +37,17 @@ def _version(system: str) -> str:
     return "c-" + hashlib.sha256(blob.encode("utf-8")).hexdigest()[:10]
 
 
-def prompt_version() -> str:
-    return _version(prompt(SYSTEM))
+def system_for(model: str) -> str:
+    """The prompt file for ``model``: the short one for Signal's fine-tuned planner (signal-ask*), else the full one.
+    ASK_COMPACT_PROMPT=full|tuned overrides."""
+    choice = os.getenv("ASK_COMPACT_PROMPT", "").strip().lower()
+    if choice in ("full", "tuned"):
+        return TUNED if choice == "tuned" else SYSTEM
+    return TUNED if "signal-ask" in (model or "").lower() else SYSTEM
+
+
+def prompt_version(model: str = "") -> str:
+    return _version(prompt(system_for(model)))
 
 
 def question_message(question: str, history: list[dict[str, Any]] | None = None, hint: str | None = None) -> str:
@@ -98,7 +109,7 @@ def ask(question: str, mode: str, provider: Any, history: list[dict[str, Any]] |
     if route.kind == "small_talk":
         return _small_talk(question, mode, provider, route.reply or "", timeline, started, on_event)
 
-    system = prompt(SYSTEM)
+    system = prompt(system_for(provider.model))
     usage: dict[str, int] = {}
     message = question_message(question, history, clean_hint(hint))
     planned, raw = _plan(provider, system, message, timeline, usage)
@@ -138,7 +149,7 @@ def ask(question: str, mode: str, provider: Any, history: list[dict[str, Any]] |
     return _finish(mode, question, {
         "answer": answer, "kind": kind, "sources": sources, "grounding": check,
         "follow_ups": followups.suggest(question, route.topics, sources, kind, earlier),
-        "provider": provider.name, "model": provider.model, "prompt_version": prompt_version(), "privacy": provider.privacy,
+        "provider": provider.name, "model": provider.model, "prompt_version": prompt_version(provider.model), "privacy": provider.privacy,
         "rounds": rounds, "usage": usage, "latency_ms": round(elapsed_ms), "timings": timings, "route": "compact", "memory_hits": [],
         "plan": {"kind": planned.kind, "errors": planned.errors},
     }, {"rounds": rounds, "route": {"engine": "compact", "topics": route.topics}, "plan": _clip(raw, 600), "plan_errors": planned.errors,
