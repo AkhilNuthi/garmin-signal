@@ -258,6 +258,21 @@ class OllamaProvider:
                     usage={"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0},
                     timing=ollama_timing(data))
 
+    def plan(self, system: str, user: str, schema: dict[str, Any]) -> Turn:
+        """One JSON reply that must match ``schema``: Ollama turns the schema into a grammar, so the model can't write
+        anything else. Used by the compact Ask engine."""
+        body = {**self.base_body(0), "format": schema,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+        body.pop("think", None)
+        if "thinking" in self.capabilities():
+            body["think"] = False  # the grammar leaves no room for reasoning text
+        body["options"] = {**body["options"], "num_predict": self.options["num_predict"]}
+        data = self.post("/api/chat", body)
+        message = data.get("message") or {}
+        return Turn(text=_THINK.sub("", message.get("content") or "").strip(),
+                    usage={"input_tokens": data.get("prompt_eval_count") or 0, "output_tokens": data.get("eval_count") or 0},
+                    timing=ollama_timing(data))
+
     def status(self) -> dict[str, Any]:
         """Whether Ask can use this model, with the exact command to fix it if not, and how much of it is on the GPU."""
         settings = {"num_ctx": self.options["num_ctx"], "num_predict": self.options["num_predict"], "profile": self.options["profile"],
