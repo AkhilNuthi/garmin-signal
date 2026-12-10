@@ -157,6 +157,23 @@ export const useAiHealth = (days = 7) =>
 export const useSaveAnthropicKey = () =>
   useLiveMutation(key => request('/api/llm/anthropic-key', { method: 'PUT', body: { key } }), ['settings', 'llm'])
 export const useClearAnthropicKey = () => useLiveMutation(() => request('/api/llm/anthropic-key', { method: 'DELETE' }), ['settings', 'llm'])
+/** Download a local model through Ollama. ``onProgress`` gets {status, completed, total}; resolves when it's done. */
+export const usePullModel = () => {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ model, onProgress }) => new Promise((resolve, reject) => {
+      stream('/api/llm/pull', {
+        body: { model },
+        onEvent: event => {
+          if (event.type === 'progress') onProgress?.(event)
+          else if (event.type === 'done') resolve(event)
+          else if (event.type === 'error') reject(new Error(event.detail))
+        },
+      }).then(() => resolve({ type: 'done', model }), reject)
+    }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.llmStatus }),
+  })
+}
 /** Free the local model's GPU memory now; the response is the fresh /api/llm/status. */
 export const useUnloadModel = () => {
   const client = useQueryClient()
