@@ -186,7 +186,9 @@ def status() -> dict[str, Any]:
     out: dict[str, Any] = {"provider": name, "model": settings_store.llm_model(name) if name != "off" else None,
                            "feedback": not config.demo_only(),  # a read-only public demo doesn't collect ratings or learn
                            "anthropic_key_source": settings_store.anthropic_key_source(), "ollama_url": settings_store.ollama_url(),
-                           "presets": [{"key": k, "model": m, "label": label, "note": note} for k, m, label, note in settings_store.MODEL_PRESETS]}
+                           "presets": [{"key": k, "model": m, "label": label, "note": note, "pullable": pullable,
+                                        "hint": None if pullable else settings_store.get_model_hint(m)}
+                                       for k, m, label, note, pullable in settings_store.MODEL_PRESETS]}
     try:
         provider = get_provider()
     except ProviderUnavailable as exc:

@@ -12,14 +12,14 @@ const PRESETS = [{ key: 'compact', model: 'signal-ask:0.1', label: 'Compact (rec
 const LOADED = { provider: 'ollama', model: 'qwen3:8b', reachable: true, error: null, privacy: 'local', loaded: true, gpu_percent: 100,
   size_bytes: 6_000_000_000, keep_alive: '10m', presets: PRESETS }
 
-function mockApi() {
+function mockApi(status = LOADED) {
   const fetchMock = vi.fn(async (url, init = {}) => {
     if (url === '/api/llm/pull') {
       const events = [{ type: 'progress', status: 'downloading', completed: 150, total: 300 }, { type: 'done', model: 'signal-ask:0.1' }]
       return new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
     }
     const body = url === '/api/llm/unload' && init.method === 'POST' ? { ...LOADED, loaded: false }
-      : url.startsWith('/api/llm/status') ? LOADED : {}
+      : url.startsWith('/api/llm/status') ? status : {}
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -60,5 +60,17 @@ describe('AssistantCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Use this model' }))
     const put = await vi.waitFor(() => fetchMock.mock.calls.find(([url, init]) => url === '/api/preferences' && init.method === 'PUT') ?? Promise.reject())
     expect(JSON.parse(put[1].body)).toEqual({ ollama_model: 'signal-ask:0.1' })
+  })
+
+  it('says how to build a preset that is not published yet instead of offering a download', async () => {
+    const unpublished = [{ ...PRESETS[0], pullable: false, hint: 'Build it with the garmin-signal-ml repo.' }, PRESETS[1]]
+    mockApi({ ...LOADED, presets: unpublished })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><MemoryRouter><ModeProvider><ToastProvider>
+      <AssistantCard settings={SETTINGS} />
+    </ToastProvider></ModeProvider></MemoryRouter></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('button', { name: 'Compact (recommended)' }))
+    expect(screen.getByText(/Build it with the garmin-signal-ml repo/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull()
   })
 })

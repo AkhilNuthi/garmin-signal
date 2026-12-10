@@ -35,7 +35,7 @@ function ModelSection({ settings }) {
   const { notify } = useToast()
   const assistant = settings.assistant ?? { provider: 'ollama', models: {} }
   const provider = assistant.provider
-  const [ollamaModel, setOllamaModel] = useState(assistant.models?.ollama ?? 'qwen3:8b')
+  const [ollamaModel, setOllamaModel] = useState(assistant.models?.ollama ?? '')
   const onError = e => notify(e.message, 'error')
   const choose = value => save.mutate({ llm_provider: value }, { onSuccess: () => status.refetch(), onError })
 
@@ -109,9 +109,12 @@ function LocalModelPicker({ presets, current, onSaved }) {
       )}
       <div className={page.row}>
         <Button disabled={save.isPending || !model || model === current} onClick={saveModel}>Use this model</Button>
-        <Button variant={missing ? 'primary' : 'ghost'} icon={Download} disabled={pull.isPending || !model} onClick={download}>
-          {pull.isPending ? (percent != null ? `Downloading… ${percent}%` : 'Downloading…') : 'Download'}</Button>
+        {selected?.pullable !== false && (
+          <Button variant={missing ? 'primary' : 'ghost'} icon={Download} disabled={pull.isPending || !model} onClick={download}>
+            {pull.isPending ? (percent != null ? `Downloading… ${percent}%` : 'Downloading…') : 'Download'}</Button>
+        )}
       </div>
+      {selected?.pullable === false && <p className={page.note}>Not available to download yet. {selected.hint}</p>}
       {progress && <p className={page.note} role="status">{progress.status}{percent != null ? ` (${percent}%)` : ''}</p>}
     </div>
   )
