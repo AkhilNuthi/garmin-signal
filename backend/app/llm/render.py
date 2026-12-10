@@ -28,7 +28,7 @@ LABELS: dict[str, tuple[str, str, int]] = {
     "body_battery_charged": ("Body Battery charged", "", 1), "body_battery_drained": ("Body Battery drained", "", 1),
     "stress": ("stress level", "", 1), "spo2": ("blood oxygen (SpO2)", "%", 1), "respiration": ("respiration", " breaths/min", 1),
     "vo2max": ("VO2 max", "", 1), "intensity_minutes": ("intensity minutes", " min", 0), "calories_burned": ("calories burned", " kcal", 0),
-    "active_calories_burned": ("active calories", " kcal", 0), "floors": ("floors climbed", "", 0), "steps": ("step count", "", 0),
+    "active_calories_burned": ("active calories", " kcal", 0), "floors": ("floors climbed", "", 1), "steps": ("step count", "", 0),
     "step_km": ("walking distance", " km", 1), "training_load": ("training load", "", 0), "active_minutes": ("training time", " min", 0),
     "activity_count": ("workouts", "", 0), "run_km": ("running distance", " km", 1), "distance_km": ("distance", " km", 1),
     "activity_avg_hr": ("workout heart rate", " bpm", 0), "pace_s_per_km": ("pace", " /km", 0), "mood": ("mood", "/5", 1),

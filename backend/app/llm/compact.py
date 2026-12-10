@@ -65,14 +65,15 @@ def question_message(question: str, history: list[dict[str, Any]] | None = None,
     return "\n".join(lines)
 
 
-def _plan(provider: Any, system: str, message: str, timeline: list[dict[str, Any]], usage: dict[str, int]) -> tuple[plan.Plan, str]:
+def _plan(provider: Any, system: str, message: str, question: str, timeline: list[dict[str, Any]],
+          usage: dict[str, int]) -> tuple[plan.Plan, str]:
     started = time.perf_counter()
     turn: Turn = provider.plan(system, message, plan.schema())
     add_usage(usage, turn.usage)
     timeline.append({"step": "model", "kind": "plan", "ms": round((time.perf_counter() - started) * 1000, 1),
                      "input_tokens": turn.usage.get("input_tokens", 0), "output_tokens": turn.usage.get("output_tokens", 0), **turn.timing})
     try:
-        return plan.calls_for(plan.parse(turn.text)), turn.text
+        return plan.calls_for(plan.parse(turn.text), question), turn.text
     except (ValueError, json.JSONDecodeError) as exc:
         return plan.Plan("data", [], [f"unreadable plan: {exc}"]), turn.text
 
@@ -112,12 +113,12 @@ def ask(question: str, mode: str, provider: Any, history: list[dict[str, Any]] |
     system = prompt(system_for(provider.model))
     usage: dict[str, int] = {}
     message = question_message(question, history, clean_hint(hint))
-    planned, raw = _plan(provider, system, message, timeline, usage)
+    planned, raw = _plan(provider, system, message, question, timeline, usage)
     rounds = 1
     if not planned.calls and planned.kind in ("data", "science") and REPAIRS:
         problem = "; ".join(planned.errors) or "no lookups were planned for a data question"
         retry = f"{message}\nYour last plan could not be used ({_clip(problem, 200)}). Reply with a corrected plan."
-        planned, raw = _plan(provider, system, retry, timeline, usage)
+        planned, raw = _plan(provider, system, retry, question, timeline, usage)
         rounds += 1
     if planned.kind == "science" and not planned.calls:
         planned.calls = [plan.Call("lookup_science", {"query": question[:200]}, {"query": question[:200]})]
