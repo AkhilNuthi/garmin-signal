@@ -306,7 +306,7 @@ def test_ask_is_409_while_another_question_runs(client, monkeypatch):
 def test_status_reports_privacy_and_defaults(client, monkeypatch):
     monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": False, "error": "not running"})
     data = client.get("/api/llm/status").json()
-    assert data["provider"] == "ollama" and data["model"] == "qwen3:8b" and data["privacy"] == "local"
+    assert data["provider"] == "ollama" and data["model"] == "signal-ask:0.1" and data["privacy"] == "local"
 
 
 def test_provider_and_model_preferences(client):
@@ -563,7 +563,7 @@ def test_switching_off_or_changing_model_frees_the_old_model(client, unloads):
     client.put("/api/preferences", json={"weather_enabled": True})
     assert unloads == []  # unrelated settings leave the model alone
     client.put("/api/preferences", json={"ollama_model": "qwen3:14b"})
-    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")]
+    assert unloads == [("http://127.0.0.1:11434", "signal-ask:0.1")]
     client.put("/api/preferences", json={"llm_provider": "off"})
     assert unloads[-1] == ("http://127.0.0.1:11434", "qwen3:14b")
     client.put("/api/preferences", json={"llm_provider": "ollama"})
@@ -573,7 +573,7 @@ def test_switching_off_or_changing_model_frees_the_old_model(client, unloads):
 def test_free_memory_now_endpoint(client, unloads, monkeypatch):
     monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": True, "error": None, "loaded": False})
     data = client.post("/api/llm/unload").json()
-    assert unloads == [("http://127.0.0.1:11434", "qwen3:8b")] and data["loaded"] is False
+    assert unloads == [("http://127.0.0.1:11434", "signal-ask:0.1")] and data["loaded"] is False
     monkeypatch.setattr("app.llm.ollama_provider.unload", lambda url, model: False)
     assert client.post("/api/llm/unload").status_code == 503
     client.put("/api/preferences", json={"llm_provider": "off"})
@@ -590,3 +590,10 @@ def test_off_never_loads_a_model_for_warm_up_or_weekly_reports(monkeypatch, froz
     monkeypatch.setattr(OllamaProvider, "post", lambda *a, **k: pytest.fail("the model was called"))
     warmup.warm_up()
     assert weekly.generate(date(2026, 11, 9))["generator"] == "template"
+
+
+def test_an_unpublished_compact_model_says_how_to_build_it(client, monkeypatch):
+    monkeypatch.setattr(OllamaProvider, "status", lambda self: {"reachable": True, "error": None})
+    presets = {p["key"]: p for p in client.get("/api/llm/status").json()["presets"]}
+    assert presets["compact"]["pullable"] is False and "garmin-signal-ml" in presets["compact"]["hint"]
+    assert presets["large"]["pullable"] is True and presets["large"]["hint"] is None

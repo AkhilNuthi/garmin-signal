@@ -15,8 +15,9 @@ from typing import Any
 
 LIBRARY = Path(__file__).with_name("science.json")
 _STOP = {"a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for", "how", "i", "if", "in", "is", "it",
-         "my", "of", "on", "or", "should", "so", "the", "to", "what", "when", "why", "with", "you", "your", "me", "much", "many"}
+         "my", "of", "on", "or", "s", "t", "good", "bad", "should", "so", "the", "to", "what", "when", "why", "with", "you", "your", "me", "much", "many"}
 _KEYWORD_WEIGHT = 3.0
+_RELATIVE_FLOOR = 0.5  # leave out entries matching less than half as well as the best: they read as off-topic
 
 
 def _tokens(text: str) -> list[str]:
@@ -50,7 +51,7 @@ def search(query: str, n: int = 3) -> list[dict[str, Any]]:
         if score > 0:
             scored.append((score, entry))
     scored.sort(key=lambda s: -s[0])
-    return [entry for _, entry in scored[:n]]
+    return [entry for score, entry in scored[:n] if score >= scored[0][0] * _RELATIVE_FLOOR]
 
 
 def topics() -> list[str]:

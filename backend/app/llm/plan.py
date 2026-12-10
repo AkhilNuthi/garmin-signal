@@ -105,12 +105,21 @@ def normalize_window(token: str | tuple[date, date] | None, today: date | None =
     if not token or isinstance(token, tuple):  # already resolved
         return token or None
     today = today or clock.today()
+    if m := _RANGE.fullmatch(str(token).strip()):  # "2026-10-25_to_2026-11-05"
+        start, end = sorted((date.fromisoformat(m.group(1)), date.fromisoformat(m.group(2))))
+        return (start, min(end, today))
     name = str(token).strip().lower().replace(" ", "_").replace("-", "_") if not re.fullmatch(r"\d{4}-\d{2}(-\d{2})?", str(token).strip()) \
         else str(token).strip()
     name = name.removeprefix("on_")
     if (day := name.removeprefix("last_")) in WEEKDAYS:
         back = (today.weekday() - WEEKDAYS.index(day)) % 7 or 7
         return (today - timedelta(days=back)).isoformat()
+    if (m := re.fullmatch(r"(\d+)_(\w+?)s_ago", name)) and m.group(2) in WEEKDAYS:  # "2_sundays_ago": the Sunday before last
+        back = (today.weekday() - WEEKDAYS.index(m.group(2))) % 7 or 7
+        return (today - timedelta(days=back + 7 * (int(m.group(1)) - 1))).isoformat()
+    if name in ("last_weekend", "weekend", "the_weekend"):  # the Saturday and Sunday before today
+        sunday = today - timedelta(days=(today.weekday() - 6) % 7 or 7)
+        return (sunday - timedelta(days=1), sunday)
     if m := re.fullmatch(r"(\d+)_days?_ago", name):
         return (today - timedelta(days=int(m.group(1)))).isoformat()
     if (month := name.removeprefix("last_")) in MONTHS:
@@ -179,8 +188,37 @@ def _tool_args(tool: str, slots: dict[str, Any]) -> dict[str, Any]:
     return args
 
 
-def calls_for(data: dict[str, Any]) -> Plan:
-    """Validate each call against its tool's argument model. Bad calls are reported, not raised."""
+# What get_day reports for one day; any other metric for one day is a one-day summarize_metric.
+DAY_METRICS = frozenset({"sleep_score", "sleep_hours", "deep_sleep_hours", "rem_sleep_hours", "light_sleep_hours", "awake_hours", "hrv_ms",
+                         "resting_hr", "stress", "body_battery", "body_battery_low", "steps", "floors", "active_calories_burned",
+                         "step_km", "bedtime", "wake_time", "mood", "energy"})
+_YEAR = re.compile(r"\b(19|20)\d{2}\b")
+_RANGE = re.compile(r"(\d{4}-\d{2}-\d{2})_to_(\d{4}-\d{2}-\d{2})")
+
+
+def _latest_year(token: Any, today: date) -> Any:
+    """A date or month the user wrote without a year ("20 October") is the most recent one that has started; a small
+    model can't be trusted to pick the year."""
+    if isinstance(token, str) and (r := _RANGE.fullmatch(token.strip())):
+        start, end = _latest_year(r.group(1), today), _latest_year(r.group(2), today)
+        if start > end:  # "20 December to 5 January": the start is in the year before
+            start = f"{int(start[:4]) - 1}{start[4:]}"
+        return f"{start}_to_{end}"
+    if not isinstance(token, str) or not (m := re.fullmatch(r"(\d{4})-(\d{2})(?:-(\d{2}))?", token.strip())):
+        return token
+    month, day = int(m.group(2)), int(m.group(3) or 1)
+    for year in (today.year, today.year - 1):
+        try:
+            if date(year, month, day) <= today:
+                return f"{year}-{month:02d}" + (f"-{day:02d}" if m.group(3) else "")
+        except ValueError:  # 29 February
+            continue
+    return token
+
+
+def calls_for(data: dict[str, Any], question: str = "") -> Plan:
+    """Validate each call against its tool's argument model. Bad calls are reported, not raised. ``question`` is the
+    user's own words, used to tell whether they named a year."""
     kind = data.get("kind") if data.get("kind") in KINDS else "data"
     calls, errors = [], []
     for raw in (data.get("calls") or [])[:MAX_CALLS]:
@@ -191,13 +229,20 @@ def calls_for(data: dict[str, Any]) -> Plan:
         if isinstance(slots.get("sport"), str):
             sport = slots["sport"].strip()
             slots["sport"] = SPORTS.get(sport.lower(), sport[:1].upper() + sport[1:].lower()) if sport.lower() not in ("all", "any") else None
+        if question and not _YEAR.search(question):
+            for key in ("window", "day", "a_window", "b_window"):
+                if key in slots:
+                    slots[key] = _latest_year(slots[key], clock.today())
+        tool = raw["tool"]
+        if tool == "get_day" and slots.get("metric") and slots["metric"] not in DAY_METRICS:  # e.g. SpO2 on one day
+            tool, slots["window"], slots["stat"] = "summarize_metric", slots.pop("day", None) or slots.get("window"), "avg"
         try:
             slots = _window_slots(slots)
-            args = _tool_args(raw["tool"], slots)
-            TOOLS[raw["tool"]].args.model_validate(args)
+            args = _tool_args(tool, slots)
+            TOOLS[tool].args.model_validate(args)
         except (ValidationError, ValueError) as exc:
             detail = "; ".join(e["msg"] for e in exc.errors()[:2]) if isinstance(exc, ValidationError) else str(exc)
-            errors.append(f"{raw['tool']}: {detail}")
+            errors.append(f"{tool}: {detail}")
             continue
-        calls.append(Call(raw["tool"], args, {k: (None if isinstance(v, tuple) else v) for k, v in slots.items()}))
+        calls.append(Call(tool, args, {k: (None if isinstance(v, tuple) else v) for k, v in slots.items()}))
     return Plan(kind, calls, errors)

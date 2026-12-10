@@ -194,7 +194,7 @@ def narrate(f: dict[str, Any], provider: Any) -> tuple[str, bool]:
 def build(source: DataSource, week_start: date, provider: Any | None) -> dict[str, Any]:
     """Facts plus body. Uses the model when given one; any model failure falls back to the template."""
     f = facts(source, week_start)
-    if provider is not None:
+    if provider is not None and not getattr(provider, "tiny", False):  # a compact model only plans lookups: the template writes
         try:
             body, grounded = narrate(f, provider)
             if grounded:

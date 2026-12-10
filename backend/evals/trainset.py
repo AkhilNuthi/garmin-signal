@@ -52,7 +52,8 @@ METRICS: dict[str, list[str]] = {
     "run_km": ["running distance", "km run"], "distance_km": ["workout distance"],
 }
 DAY_METRICS = ["resting_hr", "hrv_ms", "sleep_score", "sleep_hours", "deep_sleep_hours", "rem_sleep_hours", "body_battery", "stress",
-               "steps", "floors", "bedtime", "wake_time", "mood", "energy"]
+               "steps", "floors", "bedtime", "wake_time", "mood", "energy", "spo2", "respiration", "intensity_minutes",
+               "calories_burned", "active_calories_burned", "floors", "spo2"]  # get_day lacks SpO2 etc.: the plan maps them to one-day summaries
 AVG_METRICS = [m for m in METRICS if m not in ("training_load", "active_minutes", "run_km", "distance_km")]
 ADDITIVE = ["steps", "floors", "intensity_minutes", "active_calories_burned", "calories_burned", "step_km"]
 SPORTS = {"Run": ("runs", "run", "running"), "Walk": ("walks", "walk", "walking"), "Football": ("football sessions", "play football", "football"),
@@ -132,6 +133,15 @@ class Builder:
             return self.pick([f"over the last {months} months", f"in the past {months} months"]), f"last_{months}_months"
         if r < 0.67:
             return self.pick(["this year", "so far this year"]), "this_year"
+        if r < 0.71:
+            return self.pick(["last weekend", "over the weekend", "on the weekend", "at the weekend"]), "last_weekend"
+        if r < 0.77:
+            end = self.today - timedelta(days=self.rng.randint(1, 200))
+            start = end - timedelta(days=self.rng.randint(3, 40))
+            a, b = (f"{d.day} {MONTH_NAMES[d.month - 1]}" if self.rng.random() < 0.5 else f"{MONTH_NAMES[d.month - 1]} {d.day}"
+                    for d in (start, end))
+            phrase = self.pick([f"from {a} to {b}", f"between {a} and {b}", f"from {a} through {b}"])
+            return phrase, f"{start.isoformat()}_to_{end.isoformat()}"
         month = n.randint(1, 12)
         if r < 0.9 or month > self.today.month and self.today.year <= 2025:
             return self.pick([f"in {MONTH_NAMES[month - 1]}", f"during {MONTH_NAMES[month - 1]}", f"for {MONTH_NAMES[month - 1]}"]), \
@@ -148,9 +158,13 @@ class Builder:
         if r < 0.62:
             wd = self.pick(WEEKDAYS)
             return self.pick([f"on {wd}", f"last {wd}"]), wd.lower()
-        if r < 0.72:
+        if r < 0.68:
             n = self.rng.randint(2, 6)
             return f"{n} days ago", f"{n}_days_ago"
+        if r < 0.74:
+            n, wd = self.rng.randint(2, 4), self.pick(WEEKDAYS)
+            word = {2: self.pick(["two", "2"]), 3: self.pick(["three", "3"]), 4: "four"}[n]
+            return self.pick([f"{word} {wd}s ago", f"the {wd} {'before last' if n == 2 else f'{n} weeks back'}"]), f"{n}_{wd.lower()}s_ago"
         d = self.today - timedelta(days=self.rng.randint(2, 300))
         style = self.rng.random()
         spoken = (f"on {d.day} {MONTH_NAMES[d.month - 1]}" if style < 0.4 else f"on {MONTH_NAMES[d.month - 1]} {d.day}" if style < 0.8
@@ -474,7 +488,11 @@ def _key(text: str) -> str:
 
 
 def _canonical(p: dict[str, Any]) -> str:
-    calls = [{"tool": c["tool"], **{k: v for k, v in c.items() if k != "tool" and v is not None}} for c in p["calls"]]
+    """Keys in the schema's order: Ollama's grammar only allows them in that order, so a model trained on another order
+    would write a later key first and then be unable to write the earlier one."""
+    unknown = {k for c in p["calls"] for k in c} - set(plan._CALL_FIELDS)
+    assert not unknown, unknown
+    calls = [{k: c[k] for k in plan._CALL_FIELDS if c.get(k) is not None} for c in p["calls"]]
     return json.dumps({"kind": p["kind"], "calls": calls}, separators=(",", ":"), ensure_ascii=False)
 
 

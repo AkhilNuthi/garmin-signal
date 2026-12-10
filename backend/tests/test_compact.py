@@ -156,3 +156,33 @@ def test_the_fine_tuned_planner_gets_the_short_prompt(monkeypatch):
     assert compact.system_for("signal-ask:0.1") == compact.TUNED and compact.system_for("gemma3:270m") == compact.SYSTEM
     monkeypatch.setenv("ASK_COMPACT_PROMPT", "tuned")
     assert compact.system_for("gemma3:270m") == compact.TUNED
+
+
+@pytest.mark.parametrize("question, day, expected", [
+    ("Steps on 20 October?", "2025-10-20", "2026-10-20"),  # no year said: the most recent 20 October
+    ("Steps on 20 December?", "2026-12-20", "2025-12-20"),  # not yet this year
+    ("Steps on 20 October 2025?", "2025-10-20", "2025-10-20"),  # a year the user named stands
+])
+def test_dates_without_a_year_take_the_latest_one(question, day, expected, eval_today):
+    call = plan.calls_for({"kind": "data", "calls": [{"tool": "get_day", "day": day, "metric": "steps"}]}, question).calls[0]
+    assert call.args["day"] == expected
+
+
+def test_a_day_metric_get_day_lacks_becomes_a_one_day_summary(eval_today):
+    call = plan.calls_for({"kind": "data", "calls": [{"tool": "get_day", "day": "2026-11-13", "metric": "spo2"}]}).calls[0]
+    assert call.tool == "summarize_metric" and call.args["window"] == "2026-11-13" and call.args["metric"] == "spo2"
+
+
+@pytest.mark.parametrize("token, expected", [
+    ("2_sundays_ago", "2026-11-08"), ("last_weekend", ("2026-11-14", "2026-11-15")),
+    ("2026-10-25_to_2026-11-05", ("2026-10-25", "2026-11-05")),
+])
+def test_weekends_ranges_and_nth_weekdays(token, expected, eval_today):
+    got = plan.normalize_window(token)
+    assert (tuple(d.isoformat() for d in got) if isinstance(got, tuple) else got) == expected
+
+
+def test_trainset_keys_follow_the_schema_order():
+    from evals.trainset import _canonical
+    text = _canonical({"kind": "data", "calls": [{"tool": "get_day", "day": "yesterday", "metric": "steps"}]})
+    assert text.index('"metric"') < text.index('"day"')

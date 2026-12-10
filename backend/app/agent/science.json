@@ -1,5 +1,37 @@
 [
   {
+    "id": "hrv-definition",
+    "topic": "What HRV is",
+    "keywords": ["hrv", "heart rate variability", "definition", "meaning", "explain", "rmssd", "variability"],
+    "claim": "Heart rate variability (HRV) is the variation in time between consecutive heartbeats. It reflects how the autonomic nervous system regulates the heart: higher HRV generally goes with more parasympathetic (rest and recover) activity, lower HRV with stress, fatigue or illness. Garmin reports overnight HRV as RMSSD in milliseconds. HRV differs a lot between people, so compare it with your own baseline rather than with others.",
+    "evidence": "narrative review",
+    "source": {"citation": "Shaffer F, Ginsberg JP. An Overview of Heart Rate Variability Metrics and Norms. Frontiers in Public Health, 2017;5:258.", "doi": "10.3389/fpubh.2017.00258"}
+  },
+  {
+    "id": "resting-hr-definition",
+    "topic": "What resting heart rate is",
+    "keywords": ["resting heart rate", "rhr", "resting", "heart rate", "definition", "meaning", "explain"],
+    "claim": "Resting heart rate is the number of heartbeats per minute at complete rest. Regular endurance training tends to lower it, and in large population studies a higher resting heart rate is associated with higher cardiovascular risk.",
+    "evidence": "narrative review",
+    "source": {"citation": "Fox K et al. Resting heart rate in cardiovascular disease. Journal of the American College of Cardiology, 2007;50(9):823-830.", "doi": "10.1016/j.jacc.2007.04.079"}
+  },
+  {
+    "id": "vo2max-definition",
+    "topic": "What VO2 max is",
+    "keywords": ["vo2", "vo2max", "vo2 max", "aerobic capacity", "definition", "meaning", "explain", "fitness"],
+    "claim": "VO2 max is the highest rate at which the body can take up and use oxygen during hard exercise, given in millilitres per kilogram of body weight per minute. It is limited mainly by how much oxygen the heart and blood can deliver to the muscles, and together with running economy and lactate threshold it sets endurance performance. Garmin estimates it from heart rate and pace or power rather than measuring it in a lab.",
+    "evidence": "narrative review",
+    "source": {"citation": "Bassett DR, Howley ET. Limiting factors for maximum oxygen uptake and determinants of endurance performance. Medicine and Science in Sports and Exercise, 2000;32(1):70-84.", "doi": "10.1097/00005768-200001000-00012"}
+  },
+  {
+    "id": "vo2max-training",
+    "topic": "Improving VO2 max",
+    "keywords": ["vo2", "vo2max", "vo2 max", "hiit", "interval", "intervals"],
+    "claim": "Both high-intensity interval training and continuous endurance training raise VO2 max in healthy young and middle-aged adults; in a meta-analysis of controlled trials, interval training produced somewhat larger gains.",
+    "evidence": "systematic review and meta-analysis",
+    "source": {"citation": "Milanovic Z, Sporis G, Weston M. Effectiveness of High-Intensity Interval Training (HIT) and Continuous Endurance Training for VO2max Improvements: A Systematic Review and Meta-Analysis of Controlled Trials. Sports Medicine, 2015;45(10):1469-1481.", "doi": "10.1007/s40279-015-0365-0"}
+  },
+  {
     "id": "sleep-duration-adults",
     "topic": "How much sleep adults need",
     "keywords": ["sleep", "duration", "hours", "enough", "need", "recommended", "short"],

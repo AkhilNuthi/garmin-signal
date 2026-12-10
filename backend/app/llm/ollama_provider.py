@@ -15,6 +15,11 @@ from ..agent.tools import Tool
 from .base import ProviderUnavailable, ToolCall, ToolResult, Turn
 from .untrusted import fence
 
+
+def _get_it(model: str) -> str:
+    from ..settings_store import get_model_hint  # late: settings_store is app-level
+    return get_model_hint(model)
+
 TIMEOUT_S = 180
 # Room for the ~5k-token tools prompt plus a few rounds of results. Smaller means less GPU memory, so an 8B model
 # fits entirely on an 8 GB card; raise it with OLLAMA_NUM_CTX if answers get cut off.
@@ -225,7 +230,7 @@ class OllamaProvider:
         except requests.RequestException as exc:
             raise ProviderUnavailable(self._unreachable()) from exc
         if response.status_code == 404:
-            raise ProviderUnavailable(f"The model {self.model} isn't downloaded. Run `ollama pull {self.model}`.")
+            raise ProviderUnavailable(f"The model {self.model} isn't downloaded. {_get_it(self.model)}.")
         if response.status_code >= 400 and "does not support tools" in response.text:
             raise ProviderUnavailable(f"The model {self.model} can't call tools, which Ask Signal needs. "
                                       "Choose one that can in Settings, for example qwen3:8b (`ollama pull qwen3:8b`).")
@@ -286,8 +291,10 @@ class OllamaProvider:
         names = {m.get("name") for m in models} | {m.get("model") for m in models}
         if not names & {self.model, f"{self.model}:latest"}:
             pulled = sorted(n for n in names if n)
-            return {"reachable": True, "error": f"The model {self.model} isn't downloaded yet. Run `ollama pull {self.model}` "
-                    f"(or `docker compose exec ollama ollama pull {self.model}` for the bundled Ollama)."
+            hint = _get_it(self.model)
+            if hint.startswith("Run"):
+                hint += f" (or `docker compose exec ollama ollama pull {self.model}` for the bundled Ollama)"
+            return {"reachable": True, "error": f"The model {self.model} isn't downloaded yet. {hint}."
                     + (f" Downloaded: {', '.join(pulled[:8])}." if pulled else ""), "models": pulled, **settings}
         return {"reachable": True, "error": None, **settings, **self.gpu()}
 
