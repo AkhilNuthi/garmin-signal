@@ -143,3 +143,16 @@ def test_relative_windows_are_resolved_in_code(token, expected, eval_today):
 def test_this_year_becomes_start_and_end(eval_today):
     call = plan.calls_for({"kind": "data", "calls": [{"tool": "summarize_metric", "metric": "steps", "window": "this_year"}]}).calls[0]
     assert call.args["start"] == "2026-01-01" and call.args["end"] == "2026-11-17" and call.slots["window"] is None
+
+
+def test_previous_n_days_compares_with_the_days_before(eval_today):
+    call = plan.calls_for({"kind": "data", "calls": [
+        {"tool": "compare_periods", "metric": "steps", "a_window": "previous_7_days", "b_window": "last_7_days"}]}).calls[0]
+    assert call.args["a_start"] == "2026-11-04" and call.args["a_end"] == "2026-11-10" and call.args["b_window"] == "last_7_days"
+
+
+def test_the_fine_tuned_planner_gets_the_short_prompt(monkeypatch):
+    monkeypatch.delenv("ASK_COMPACT_PROMPT", raising=False)
+    assert compact.system_for("signal-ask:0.1") == compact.TUNED and compact.system_for("gemma3:270m") == compact.SYSTEM
+    monkeypatch.setenv("ASK_COMPACT_PROMPT", "tuned")
+    assert compact.system_for("gemma3:270m") == compact.TUNED

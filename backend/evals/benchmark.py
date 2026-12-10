@@ -140,7 +140,7 @@ def bench_model(model: str, info: dict[str, Any], eval_args: list[str], workdir:
         out["engine"] = engine.choose(provider, requested)
         if out["engine"] == "compact":  # a tiny model may lack tool support; warm it with the plan prompt instead
             started = time.perf_counter()
-            provider.plan(prompt(compact.SYSTEM), compact.question_message("hi"), plan.schema())
+            provider.plan(prompt(compact.system_for(model)), compact.question_message("hi"), plan.schema())
             out["warmup"] = {"server_ms": round((time.perf_counter() - started) * 1000, 1)}
         else:
             out["warmup"] = provider.warm_up(prompt("ask_system.md"), list(TOOLS.values()))
