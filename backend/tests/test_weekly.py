@@ -69,6 +69,16 @@ def test_model_failure_falls_back_to_the_template(frozen_today):
     assert weekly.build(DemoSource(frozen_today), WEEK, Broken())["generator"] == "template"
 
 
+def test_a_compact_model_is_not_asked_to_narrate(frozen_today):
+    class Tiny(ScriptedModel):
+        tiny = True
+
+        def complete(self, system, user):
+            raise AssertionError("a planner model should not write the report")
+
+    assert weekly.build(DemoSource(frozen_today), WEEK, Tiny())["generator"] == "template"
+
+
 def _seed_week():
     with connection() as db:
         repository.upsert_daily(db, "2026-11-10", {"summary": {"restingHeartRate": 52}, "sleep": {"sleepTimeSeconds": 25000}})
