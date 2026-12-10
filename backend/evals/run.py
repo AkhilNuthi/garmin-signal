@@ -41,7 +41,7 @@ os.environ.setdefault("GARMIN_SIGNAL_LOG_FILE", str(Path(tempfile.gettempdir()) 
 
 from app import clock, database  # noqa: E402
 from app.agent import tools  # noqa: E402
-from app.llm import agent, memory  # noqa: E402
+from app.llm import agent, compact, engine, memory  # noqa: E402
 from app.llm.anthropic_provider import AnthropicProvider  # noqa: E402
 from app.llm.grounding import numbers_in_text  # noqa: E402
 from app.llm.ollama_provider import OllamaProvider  # noqa: E402
@@ -308,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--judge-all", action="store_true", help="also ask the judge about every other item (recorded, not scored)")
     parser.add_argument("--baseline", type=Path, help="earlier results JSON to diff against")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--engine", choices=["auto", "compact", "agent"], default="auto",
+                        help="Ask engine: compact (tiny models, plan + templates), agent (tool calling) or auto (by model size)")
     parser.add_argument("--memory-from", type=Path, metavar="RESULTS", help="seed learned examples from this run's correct dev items")
     args = parser.parse_args(argv)
 
@@ -329,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
             base = {"id": item["id"], "category": item["category"], "split": item["split"], "tags": item["tags"], "attempt": attempt}
             try:
                 with injected(item):
-                    result = agent.ask(item["question"], "demo", provider)
+                    result = engine.ask(item["question"], "demo", provider, engine=args.engine)
             except Exception as exc:  # record and continue: one failure shouldn't sink the run
                 rows.append({**base, "error": f"{type(exc).__name__}: {exc}"})
                 print(f"  ✗ {item['id']}: {exc}", file=sys.stderr)
@@ -343,8 +345,11 @@ def main(argv: list[str] | None = None) -> int:
             mark = {True: "✓", False: "✗", None: "·"}[scores["correct"]]
             print(f"  {mark} {item['id']}" + (f" #{attempt + 1}" if args.repeat > 1 else ""), file=sys.stderr)
 
-    summary = summarize(rows, args.provider, args.model, agent.prompt_version())
-    summary.update(versioning.run_info(args.provider, args.model))  # provider, model and prompt_version, for evals.gate
+    used = engine.choose(provider, args.engine)
+    version = compact.prompt_version() if used == "compact" else agent.prompt_version()
+    summary = summarize(rows, args.provider, args.model, version)
+    summary.update(versioning.run_info(args.provider, args.model))
+    summary.update(engine=used, prompt_version=version)  # provider, model and prompt_version, for evals.gate
     if args.memory_from:
         answered = [r for r in rows if "error" not in r]
         summary["memory"] = {"seeded_from": args.memory_from.name, "examples": seeded,

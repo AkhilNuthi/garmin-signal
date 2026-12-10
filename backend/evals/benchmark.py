@@ -24,6 +24,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -36,7 +37,7 @@ os.environ.setdefault("GARMIN_SIGNAL_LOG_FILE", str(Path(tempfile.gettempdir()) 
 import requests  # noqa: E402
 
 from app.agent.tools import TOOLS  # noqa: E402
-from app.llm import agent  # noqa: E402
+from app.llm import agent, compact, engine, plan  # noqa: E402
 from app.llm.base import prompt  # noqa: E402
 from app.llm.ollama_provider import OllamaProvider  # noqa: E402
 
@@ -135,7 +136,14 @@ def bench_model(model: str, info: dict[str, Any], eval_args: list[str], workdir:
                            "quantization": details.get("quantization_level"), "options": model_options(model)}
     provider = OllamaProvider(model, os.environ["OLLAMA_URL"])
     try:
-        out["warmup"] = provider.warm_up(prompt("ask_system.md"), list(TOOLS.values()))
+        requested = eval_args[eval_args.index("--engine") + 1] if "--engine" in eval_args else "auto"
+        out["engine"] = engine.choose(provider, requested)
+        if out["engine"] == "compact":  # a tiny model may lack tool support; warm it with the plan prompt instead
+            started = time.perf_counter()
+            provider.plan(prompt(compact.SYSTEM), compact.question_message("hi"), plan.schema())
+            out["warmup"] = {"server_ms": round((time.perf_counter() - started) * 1000, 1)}
+        else:
+            out["warmup"] = provider.warm_up(prompt("ask_system.md"), list(TOOLS.values()))
     except Exception as exc:  # a model that can't call tools fails here; record it and move on
         out["error"] = f"{type(exc).__name__}: {exc}"
         return out
@@ -212,6 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path, help="report path without extension (default results/benchmark-<date>)")
     parser.add_argument("--keep-loaded", action="store_true", help="don't unload a model before the next one starts")
+    parser.add_argument("--engine", choices=["auto", "compact", "agent"], default="auto", help="Ask engine to run (see evals.run)")
     parser.add_argument("--max-mb", type=float, help="memory budget: exit 2 when a model's loaded size (/api/ps) is above it")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -219,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     eval_args = ([] if args.split == "all" else ["--split", args.split]) + (["--limit", str(args.limit)] if args.limit else []) \
-        + (["--sample", str(args.sample), "--seed", str(args.seed)] if args.sample else [])
+        + (["--sample", str(args.sample), "--seed", str(args.seed)] if args.sample else []) + ["--engine", args.engine]
     try:
         available = pulled_models()
         version = ollama("/api/version").get("version")

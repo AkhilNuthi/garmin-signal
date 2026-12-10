@@ -221,6 +221,15 @@ def ollama_url() -> str:
     return (os.getenv("OLLAMA_URL", "").strip() or "http://127.0.0.1:11434").rstrip("/")
 
 
+ASK_ENGINES = ("auto", "compact", "agent")
+
+
+def ask_engine() -> str:
+    """"auto" (compact engine for tiny local models, else the agent), "compact" or "agent". ASK_ENGINE wins."""
+    value = os.getenv("ASK_ENGINE", "").strip().lower() or _preference("ask_engine") or "auto"
+    return value if value in ASK_ENGINES else "auto"
+
+
 DEFAULT_ASK_MEMORY = False  # see "Learning from feedback" in docs/AI_ARCHITECTURE.md for the eval behind this
 
 
